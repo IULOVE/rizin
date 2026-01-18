@@ -265,6 +265,7 @@ static bool parse_compound_op(const RzCore *core, const char *str, RzRopConstrai
 		rop_constraint->args[SRC_CONST] = rz_str_dup(op_str);
 		const char *value_str = rz_il_op_pure_code_stringify(*op);
 		rop_constraint->args[OP] = rz_str_dup(value_str);
+		rz_list_free(args);
 		return true;
 	}
 
@@ -283,10 +284,12 @@ static bool parse_compound_op(const RzCore *core, const char *str, RzRopConstrai
 		const char *op_str = rz_il_op_pure_code_stringify(*op);
 		rop_constraint->args[OP] = rz_str_dup(op_str);
 		rop_constraint->args[SRC_REG_SECOND] = strdup(dst_reg1);
+		rz_list_free(args);
 		return true;
 	}
 
 	if (!inc_dec) {
+		rz_list_free(args);
 		return false;
 	}
 	const_value = 1;
@@ -305,6 +308,7 @@ static bool parse_compound_op(const RzCore *core, const char *str, RzRopConstrai
 	rop_constraint->args[SRC_CONST] = rz_str_dup(op_str);
 	const char *value_str = rz_il_op_pure_code_stringify(*op);
 	rop_constraint->args[OP] = rz_str_dup(value_str);
+	rz_list_free(args);
 	return true;
 }
 
@@ -396,6 +400,7 @@ static bool parse_reg_op_const(const RzCore *core, const char *str, RzRopConstra
 	if (!parse_constant(str, &idx, &const_value)) {
 		free(dst_reg);
 		free(src_reg);
+		rz_list_free(args);
 		goto compound;
 	}
 
@@ -422,6 +427,7 @@ static bool parse_reg_op_const(const RzCore *core, const char *str, RzRopConstra
 	rop_constraint->args[SRC_CONST] = rz_str_dup(op_str);
 	const char *value_str = rz_il_op_pure_code_stringify(*op);
 	rop_constraint->args[OP] = rz_str_dup(value_str);
+	rz_list_free(args);
 	return true;
 
 compound:
@@ -434,13 +440,14 @@ compound:
  * \param greparg RZ_NULLABLE Pointer to a string containing the grep argument.
  * \param regexp Flag specifying whether regular expressions should be used.
  * \param mask ROP request mask specifying the ROP request parameters.
+ * \param detail_mask search ROP gadgets given details.
  * \param state RZ_BORROW Pointer to the command state output structure.
  * \return RZ_OUT A pointer to the newly created RzRopSearchContext object, or NULL if memory allocation fails.
  *
  * This function allocates and initializes a new RzRopSearchContext object.
  */
 RZ_API RZ_OWN RzRopSearchContext *rz_core_rop_search_context_new(RZ_NONNULL const RzCore *core, RZ_NULLABLE const char *greparg, const bool regexp,
-	const RzRopRequestMask mask, RZ_NULLABLE RZ_BORROW RzCmdStateOutput *state) {
+	const RzRopRequestMask mask, const RzRopDetailSearchMask detail_mask, RZ_NULLABLE RZ_BORROW RzCmdStateOutput *state) {
 
 	rz_return_val_if_fail(core, NULL);
 	RzRopSearchContext *context = RZ_NEW0(RzRopSearchContext);
@@ -452,6 +459,7 @@ RZ_API RZ_OWN RzRopSearchContext *rz_core_rop_search_context_new(RZ_NONNULL cons
 	context->arch = rz_config_get(core->config, "asm.arch");
 	context->regexp = regexp;
 	context->mask = mask;
+	context->detail_mask = detail_mask;
 	context->state = state;
 	context->max_instr = rz_config_get_i(core->config, "rop.len");
 	context->max_count = rz_config_get_i(core->config, "search.maxhits");
@@ -482,6 +490,7 @@ RZ_API void rz_core_rop_search_context_free(RZ_NULLABLE RzRopSearchContext *cont
 
 	free(context->greparg);
 	rz_strbuf_free(context->buf);
+	rz_pvector_free(context->constraints);
 	free(context);
 }
 
@@ -515,6 +524,7 @@ static bool parse_reg_op_reg(const RzCore *core, const char *str, RzRopConstrain
 	if (!dst_reg2) {
 		free(dst_reg);
 		free(src_reg1);
+		rz_list_free(args);
 		goto compound;
 	}
 
@@ -541,6 +551,7 @@ static bool parse_reg_op_reg(const RzCore *core, const char *str, RzRopConstrain
 	const char *op_str = rz_il_op_pure_code_stringify(*op);
 	rop_constraint->args[OP] = rz_str_dup(op_str);
 	rop_constraint->args[SRC_REG_SECOND] = dst_reg2;
+	rz_list_free(args);
 	return true;
 
 compound:

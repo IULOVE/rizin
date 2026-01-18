@@ -17,6 +17,7 @@
  **/
 
 #include "float_internal.c"
+#include "rz_util/rz_float.h"
 #include <rz_userconf.h>
 #include <math.h>
 #include <fenv.h>
@@ -91,7 +92,7 @@ static inline extFloat80_t to_float80(RzFloat *f80) {
 }
 
 static inline float128_t to_float128(RzFloat *f128) {
-	rz_warn_if_fail(f128->r != RZ_FLOAT_IEEE754_BIN_128);
+	rz_warn_if_fail(f128->r == RZ_FLOAT_IEEE754_BIN_128);
 
 	float128_t ret;
 	ret.v[0] = rz_bv_to_ut64(f128->s);
@@ -613,7 +614,7 @@ RZ_API RZ_OWN RzFloat *rz_float_new_from_f32(float value) {
 	} else if (isnan(value)) {
 		return rz_float_new_qnan(RZ_FLOAT_IEEE754_BIN_32);
 	} else if (value == 0) {
-		return rz_float_new_zero(RZ_FLOAT_IEEE754_BIN_32);
+		return rz_float_new_zero(RZ_FLOAT_IEEE754_BIN_32, IS_NEG_ZERO32(value));
 	}
 
 	RzFloat *f = rz_float_new(RZ_FLOAT_IEEE754_BIN_32);
@@ -640,7 +641,7 @@ RZ_API RZ_OWN RzFloat *rz_float_new_from_f64(double value) {
 	} else if (isnan(value)) {
 		return rz_float_new_qnan(RZ_FLOAT_IEEE754_BIN_64);
 	} else if (value == 0) {
-		return rz_float_new_zero(RZ_FLOAT_IEEE754_BIN_64);
+		return rz_float_new_zero(RZ_FLOAT_IEEE754_BIN_64, IS_NEG_ZERO64(value));
 	}
 
 	RzFloat *f = rz_float_new(RZ_FLOAT_IEEE754_BIN_64);
@@ -669,7 +670,7 @@ RZ_API RZ_OWN RzFloat *rz_float_new_from_f80(long double value) {
 	} else if (isnan(value)) {
 		return rz_float_new_qnan(RZ_FLOAT_IEEE754_BIN_80);
 	} else if (value == 0) {
-		return rz_float_new_zero(RZ_FLOAT_IEEE754_BIN_80);
+		return rz_float_new_zero(RZ_FLOAT_IEEE754_BIN_80, IS_NEG_ZEROLD(value));
 	}
 
 	RzFloat *f = rz_float_new(RZ_FLOAT_IEEE754_BIN_80);
@@ -698,7 +699,7 @@ RZ_API RZ_OWN RzFloat *rz_float_new_from_f128(long double value) {
 	} else if (isnan(value)) {
 		return rz_float_new_qnan(RZ_FLOAT_IEEE754_BIN_128);
 	} else if (value == 0) {
-		return rz_float_new_zero(RZ_FLOAT_IEEE754_BIN_128);
+		return rz_float_new_zero(RZ_FLOAT_IEEE754_BIN_128, IS_NEG_ZEROLD(value));
 	}
 
 	RzFloat *f = rz_float_new(RZ_FLOAT_IEEE754_BIN_128);
@@ -752,7 +753,7 @@ RZ_API RZ_OWN RzFloat *rz_float_new_from_bv(RZ_NONNULL const RzBitVector *bv) {
 		return NULL;
 	}
 
-	rz_bv_copy(bv, f->s);
+	rz_bv_copy(f->s, bv);
 	return f;
 }
 
@@ -1113,12 +1114,17 @@ RZ_API RZ_OWN RzFloat *rz_float_new_inf(RzFloatFormat format, bool is_negative) 
 }
 
 /**
- * Generate a positive zero
+ * Generate a negative zero
  * \param format float format
+ * \param negative If true, the zero is a negative zero.
  * \return zero float
  */
-RZ_API RZ_OWN RzFloat *rz_float_new_zero(RzFloatFormat format) {
-	return rz_float_new(format);
+RZ_API RZ_OWN RzFloat *rz_float_new_zero(RzFloatFormat format, bool negative) {
+	RzFloat *zero = rz_float_new(format);
+	if (negative && zero) {
+		rz_bv_toggle(zero->s, rz_bv_len(zero->s) - 1);
+	}
+	return zero;
 }
 
 /**
@@ -1436,7 +1442,7 @@ RZ_API RZ_OWN RzFloat *rz_float_trunc(RZ_NONNULL RzFloat *f) {
 
 	if (exp_val < bias) {
 		// magnitude < 1.0
-		return rz_float_new_zero(f->r);
+		return rz_float_new_zero(f->r, false);
 	}
 
 	ut32 pt_pos;
@@ -1576,6 +1582,7 @@ RZ_API RZ_OWN RzBitVector *rz_float_cast_sint(RZ_NONNULL RzFloat *f, ut32 length
 	// 1.MM..M * 2^exp = 1MM..M * 2^0 (integer)
 	bool should_inc = false;
 	RzBitVector *sig = rz_float_get_mantissa(f);
+	bool is_zero = rz_bv_is_zero_vector(sig) && exp == 0;
 
 	// sub normal one has no hidden bit, others should set to 1
 	if (!is_subnormal) {
@@ -1623,7 +1630,7 @@ RZ_API RZ_OWN RzBitVector *rz_float_cast_sint(RZ_NONNULL RzFloat *f, ut32 length
 
 	// assume we r handling absolute value
 	// now for negative, convert it to 2's complement
-	if (sign) {
+	if (sign && !is_zero) {
 		// to keep it an negative, make ret all set to bit 1
 		rz_bv_toggle_all(ret);
 		tmp = rz_bv_complement_2(rounded);
@@ -1634,7 +1641,7 @@ RZ_API RZ_OWN RzBitVector *rz_float_cast_sint(RZ_NONNULL RzFloat *f, ut32 length
 
 	// WARN: possible overflow if length < exp_no_bias
 	// WARN: higher bits may be cut off
-	rz_bv_copy_nbits(rounded, 0, ret, 0, rz_bv_len(rounded));
+	rz_bv_copy_nbits(ret, 0, rounded, 0, rz_bv_len(rounded));
 	rz_bv_free(rounded);
 	return ret;
 }
@@ -1658,8 +1665,7 @@ RZ_API RZ_OWN RzFloat *rz_float_convert(RZ_NONNULL RzFloat *f, RzFloatFormat for
 	}
 
 	if (rz_float_is_zero(f)) {
-		RzFloat *ret_zero = rz_float_new_zero(format);
-		rz_float_set_sign(ret_zero, rz_float_get_sign(f));
+		RzFloat *ret_zero = rz_float_new_zero(format, rz_float_get_sign(f));
 		return ret_zero;
 	}
 

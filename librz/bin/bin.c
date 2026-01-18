@@ -297,7 +297,8 @@ RZ_API RzBinFile *rz_bin_open_buf(RzBin *bin, RzBuffer *buf, RzBinOptions *opt) 
 			return NULL;
 		}
 	}
-	rz_bin_file_set_cur_binfile(bin, bf);
+	rz_bin_file_set_obj(bf, bf->o);
+	rz_bin_set_cur_binfile(bin, bf);
 	rz_id_storage_set(bin->ids, bin->cur, bf->id);
 	return bf;
 }
@@ -821,16 +822,27 @@ trashbin:
 	return NULL;
 }
 
-RZ_API bool rz_bin_use_arch(RzBin *bin, const char *arch, int bits, const char *name) {
+/**
+ * \brief Sets the object file matching the \p arch, \p bits and optionally the \p machine and \p filename.
+ *
+ * \param bin The current RzBin instance.
+ * \param arch The architecture of the binary file.
+ * \param bits The architecture bits of the binary file.
+ * \param machine (Optional) The machine of the binary file.
+ * \param filename (Optional) The filename of the RzBinFile to load. Can be NULL.
+ *
+ * \return True if the binary file was successfully set according to the parameters. False otherwise.
+ */
+RZ_API bool rz_bin_use_arch(RzBin *bin, const char *arch, int bits, RZ_NULLABLE const char *machine, RZ_NULLABLE const char *filename) {
 	rz_return_val_if_fail(bin && arch, false);
 
-	RzBinFile *binfile = rz_bin_file_find_by_arch_bits(bin, arch, bits);
+	RzBinFile *binfile = rz_bin_file_find_by_arch_bits(bin, arch, bits, machine, filename);
 	if (!binfile) {
 		RZ_LOG_WARN("Cannot find binfile with arch/bits %s/%d\n", arch, bits);
 		return false;
 	}
 
-	RzBinObject *obj = rz_bin_object_find_by_arch_bits(binfile, arch, bits, name);
+	RzBinObject *obj = rz_bin_object_find_by_arch_bits(binfile, arch, bits, machine, filename);
 	if (!obj && binfile->xtr_data) {
 		RzBinXtrData *xtr_data = rz_list_get_n(binfile->xtr_data, 0);
 		if (xtr_data && !xtr_data->loaded) {
@@ -838,39 +850,55 @@ RZ_API bool rz_bin_use_arch(RzBin *bin, const char *arch, int bits, const char *
 				.baseaddr = UT64_MAX,
 				.loadaddr = rz_bin_get_laddr(bin)
 			};
-			if (!rz_bin_file_object_new_from_xtr_data(bin, binfile, &obj_opts, xtr_data)) {
+			if (!rz_bin_file_set_xtr_data_as_current_obj(bin, binfile, &obj_opts, xtr_data)) {
 				return false;
 			}
 		}
 		obj = binfile->o;
 	}
-	return rz_bin_file_set_obj(bin, binfile, obj);
-}
-
-RZ_API bool rz_bin_select(RzBin *bin, const char *arch, int bits, const char *name) {
-	rz_return_val_if_fail(bin, false);
-
-	RzBinFile *cur = rz_bin_cur(bin);
-	RzBinObject *obj = NULL;
-	name = !name && cur ? cur->file : name;
-	RzBinFile *binfile = rz_bin_file_find_by_arch_bits(bin, arch, bits);
-	if (binfile && name) {
-		obj = rz_bin_object_find_by_arch_bits(binfile, arch, bits, name);
+	if (!rz_bin_file_set_obj(binfile, obj)) {
+		return false;
 	}
-	return rz_bin_file_set_obj(bin, binfile, obj);
+	return rz_bin_set_cur_binfile(bin, binfile);
 }
 
-RZ_API int rz_bin_select_object(RzBinFile *binfile, const char *arch, int bits, const char *name) {
-	rz_return_val_if_fail(binfile, false);
-	RzBinObject *obj = rz_bin_object_find_by_arch_bits(binfile, arch, bits, name);
-	return rz_bin_file_set_obj(binfile->rbin, binfile, obj);
+/**
+ * \brief Selects the binfile matching \p arch, \p bits and optionally \p machine
+ * and \p filename and sets it as current binfile in RzBin.
+ *
+ * \param bin The current RzBin instance.
+ * \param arch The architecture of the binary file.
+ * \param bits The architecture bits of the binary file.
+ * \param machine (Optional) The machine of the binary file.
+ * \param filename (Optional) The filename of RzBinFile to load.
+ *
+ * \return True if the binary file was successfully set according to the parameters. False otherwise.
+ */
+RZ_API bool rz_bin_select(RzBin *bin, RZ_NONNULL const char *arch, int bits, RZ_NULLABLE const char *machine, RZ_NULLABLE const char *filename) {
+	rz_return_val_if_fail(bin && arch, false);
+
+	RzBinObject *obj = NULL;
+	RzBinFile *binfile = rz_bin_file_find_by_arch_bits(bin, arch, bits, machine, filename);
+	if (binfile) {
+		obj = rz_bin_object_find_by_arch_bits(binfile, arch, bits, machine, filename);
+	}
+	if (!rz_bin_file_set_obj(binfile, obj)) {
+		return NULL;
+	}
+	return rz_bin_set_cur_binfile(bin, binfile);
 }
 
 // NOTE: this functiona works as expected, but  we need to merge bfid and boid
 RZ_API bool rz_bin_select_bfid(RzBin *bin, ut32 bf_id) {
 	rz_return_val_if_fail(bin, false);
 	RzBinFile *bf = rz_bin_file_find_by_id(bin, bf_id);
-	return bf ? rz_bin_file_set_obj(bin, bf, NULL) : false;
+	if (!bf) {
+		return false;
+	}
+	if (!rz_bin_file_set_obj(bf, bf->o)) {
+		return false;
+	}
+	return rz_bin_set_cur_binfile(bin, bf);
 }
 
 RZ_API void rz_bin_set_user_ptr(RzBin *bin, void *user) {
@@ -1120,6 +1148,34 @@ RZ_API void rz_bin_virtual_file_free(RZ_NULLABLE RzBinVirtualFile *vfile) {
 	free(vfile);
 }
 
+/**
+ * \brief Clones the virtual file. If the buffer associated with it is owned, it will also clone the buffer.
+ * If it is not owned, it will copy the pointer.
+ *
+ * \param vfile The virtual file to clone.
+ *
+ * \return The virtual file clone or NULL in case of failure.
+ */
+RZ_API RZ_OWN RzBinVirtualFile *rz_bin_virtual_file_clone(RZ_BORROW RZ_NONNULL RzBinVirtualFile *vfile) {
+	rz_return_val_if_fail(vfile, NULL);
+	RzBinVirtualFile *clone = RZ_NEW0(RzBinVirtualFile);
+	if (!clone) {
+		return NULL;
+	}
+	clone->buf_owned = vfile->buf_owned;
+	clone->buf = vfile->buf_owned ? rz_buf_new_with_buf(vfile->buf) : vfile->buf;
+	if (!clone->buf) {
+		rz_bin_virtual_file_free(clone);
+		return NULL;
+	}
+	clone->name = rz_str_dup(vfile->name);
+	if (!clone->name) {
+		rz_bin_virtual_file_free(clone);
+		return NULL;
+	}
+	return clone;
+}
+
 RZ_API void rz_bin_map_free(RZ_NULLABLE RzBinMap *map) {
 	if (!map) {
 		return;
@@ -1127,6 +1183,25 @@ RZ_API void rz_bin_map_free(RZ_NULLABLE RzBinMap *map) {
 	free(map->vfile_name);
 	free(map->name);
 	free(map);
+}
+
+/**
+ * \brief Clones an RzBinMap.
+ *
+ * \param map The map to clone.
+ *
+ * \return The clone of \p map or NULL in case of failure.
+ */
+RZ_API RZ_OWN RzBinMap *rz_bin_map_clone(RZ_NONNULL RzBinMap *map) {
+	rz_return_val_if_fail(map, NULL);
+	RzBinMap *clone = RZ_NEW0(RzBinMap);
+	if (!clone) {
+		return NULL;
+	}
+	rz_mem_copy(clone, sizeof(RzBinMap), map, sizeof(RzBinMap));
+	clone->name = rz_str_dup(map->name);
+	clone->vfile_name = map->vfile_name ? rz_str_dup(map->vfile_name) : NULL;
+	return clone;
 }
 
 /**

@@ -41,7 +41,7 @@ static RzAsmState *__as_new(void) {
 		if (as->a) {
 			as->a->num = rz_num_new(NULL, NULL, NULL);
 		}
-		as->analysis = rz_analysis_new();
+		as->analysis = rz_analysis_new(NULL);
 		__load_plugins(as);
 		__as_set_archbits(as);
 	}
@@ -176,51 +176,38 @@ static int rasm_show_help(int v) {
 	}
 	const char *options[] = {
 		// clang-format off
-		"-a",       "[arch]",           "Set architecture to assemble/disassemble (see -L)",
+		"-a",       "arch",             "Set architecture to assemble/disassemble (see -L)",
 		"-A",       "",                 "Show Analysis information from given hexpairs",
-		"-b",       "[bits]",           "Set cpu register size (8, 16, 32, 64) (RZ_ASM_BITS)",
+		"-b",       "bits",             "Set cpu register size (8, 16, 32, 64) (RZ_ASM_BITS)",
 		"-B",       "",                 "Binary input/output (-l is mandatory for binary input)",
-		"-c",       "[cpu]",            "Select specific CPU (depends on arch)",
+		"-c",       "cpu",              "Select specific CPU (depends on arch)",
 		"-C",       "",                 "Output in C format",
 		"-d, -D",   "",                 "Disassemble from hexpair bytes (-D show hexpairs)",
 		"-e",       "",                 "Use big endian instead of little endian",
 		"-I",       "",                 "Display lifted RzIL code (same input as in -d, IL is also validated)",
 		"-E",       "",                 "Display ESIL expression (same input as in -d)",
-		"-f",       "[file]",           "Read data from file",
-		"-F",       "[in:out]",         "Specify input and/or output filters (att2intel, x86.pseudo, ...)",
+		"-f",       "file",             "Read data from file",
+		"-F",       "in:out",           "Specify input and/or output filters (att2intel, x86.pseudo, ...)",
 		"-h, -hh",  "",                 "Show this help, -hh for long",
-		"-i",       "[len]",            "Ignore N bytes of the input buffer",
+		"-i",       "len",              "Ignore N bytes of the input buffer",
 		"-j",       "",                 "Output in JSON format",
-		"-k",       "[kernel]",         "Select operating system (linux, windows, darwin, ..)",
-		"-l",       "[len]",            "Input/Output length",
-		"-L",       "",                 "List Asm plugins: (a=asm, d=disasm, A=analyze, e=ESIL)",
-		"-m",       "[plugin]",         "List supported CPUs for the chosen plugin",
-		"-o, -@",   "[addr]",           "Set start address for code (default 0)",
-		"-O",       "[file]",           "Output file name (rz-asm -Bf a.asm -O a)",
+		"-k",       "kernel",           "Select operating system (linux, windows, darwin, ..)",
+		"-l",       "len",              "Input/Output length",
+		"-L",       "",                 "List Asm plugins: (a=asm, d=disasm, A=analyze, e=ESIL, I=RzIL)",
+		"-m",       "plugin",           "List supported CPUs for the chosen plugin",
+		"-o, -@",   "addr",             "Set start address for code (default 0)",
+		"-O",       "file",             "Output file name (rz-asm -Bf a.asm -O a)",
 		"-p",       "",                 "Run SPP over input for assembly",
 		"-q",       "",                 "Quiet mode",
 		"-r",       "",                 "Output in rizin commands",
-		"-s",       "[syntax]",         "Select syntax (intel, att)",
+		"-s",       "syntax",           "Select syntax (intel, att)",
 		"-v",       "",                 "Show version information",
 		"-x",       "",                 "Use hex dwords instead of hex pairs when assembling.",
 		"-w",       "",                 "Describe opcode",
 		// clang-format on
 	};
 	if (v != 1) {
-		size_t maxOptionAndArgLength = 0;
-		for (int i = 0; i < sizeof(options) / sizeof(options[0]); i += 3) {
-			size_t optionLength = strlen(options[i]);
-			size_t argLength = strlen(options[i + 1]);
-			size_t totalLength = optionLength + argLength;
-			if (totalLength > maxOptionAndArgLength) {
-				maxOptionAndArgLength = totalLength;
-			}
-		}
-		for (int i = 0; i < sizeof(options) / sizeof(options[0]); i += 3) {
-			if (i + 1 < sizeof(options) / sizeof(options[0])) {
-				rz_print_colored_help_option(options[i], options[i + 1], options[i + 2], maxOptionAndArgLength);
-			}
-		}
+		rz_print_colored_help(options, RZ_ARRAY_SIZE(options), false);
 	}
 	printf(" If '-l' value is greater than output length, output is padded with nops\n"
 	       " If the last argument is '-' reads from stdin\n"
@@ -331,6 +318,7 @@ static int rasm_disasm(RzAsmState *as, ut64 addr, const char *buf, int len, int 
 				break;
 			}
 			ret += aop.size;
+			addr += aop.size;
 			rz_analysis_op_fini(&aop);
 		}
 		break;
@@ -351,6 +339,7 @@ static int rasm_disasm(RzAsmState *as, ut64 addr, const char *buf, int len, int 
 				break;
 			}
 			ret += aop.size;
+			addr += aop.size;
 			rz_analysis_op_fini(&aop);
 		}
 		break;
@@ -449,7 +438,7 @@ static int rasm_asm(RzAsmState *as, const char *buf, ut64 offset, ut64 len, int 
 				if (hexwords) {
 					size_t i = 0;
 					for (i = 0; i < acode->len; i += sizeof(ut32)) {
-						ut32 dword = rz_read_ble32(acode->bytes + i, RZ_SYS_ENDIAN);
+						ut32 dword = rz_read_ble32(acode->bytes + i, RZ_HOST_IS_BIG_ENDIAN);
 						printf("0x%08x ", dword);
 						if ((i / 4) == 7) {
 							printf("\n");
@@ -539,7 +528,7 @@ static void __load_plugins(RzAsmState *as) {
 	}
 
 	char *homeplugindir = rz_path_home_prefix(RZ_PLUGINS);
-	char *sysplugindir = rz_path_system(RZ_PLUGINS);
+	char *sysplugindir = rz_path_system(as->a->sdb_opcodes_path, RZ_PLUGINS);
 	char *extraplugindir = rz_path_extra(RZ_PLUGINS);
 	rz_lib_opendir(as->l, homeplugindir, false);
 	rz_lib_opendir(as->l, sysplugindir, false);
@@ -657,7 +646,7 @@ RZ_API int rz_main_rz_asm(int argc, const char *argv[]) {
 			core->rasm = as->a;
 			core->analysis = as->analysis;
 			RzCmdStateOutput state = { 0 };
-			rz_cmd_state_output_init(&state, as->json ? RZ_OUTPUT_MODE_JSON : RZ_OUTPUT_MODE_STANDARD);
+			rz_cmd_state_output_init(&state, as->json ? RZ_OUTPUT_MODE_JSON : RZ_OUTPUT_MODE_STANDARD, core);
 			if (opt.argv[opt.ind]) {
 				rz_core_asm_cpu_plugin_print(core, &state, opt.argv[opt.ind]);
 			} else {
@@ -715,13 +704,19 @@ RZ_API int rz_main_rz_asm(int argc, const char *argv[]) {
 				rz_asm_set_syntax(as->a, syntax);
 			}
 			break;
-		case 'v':
+		case 'v': {
 			if (as->quiet) {
 				printf("%s\n", RZ_VERSION);
 			} else {
-				ret = rz_main_version_print("rz-asm");
+				RzPath *sys_path = rz_path_new();
+				if (!sys_path) {
+					goto beach;
+				}
+				ret = rz_main_version_print(sys_path, "rz-asm");
+				rz_path_free(sys_path);
 			}
 			goto beach;
+		}
 		case 'w':
 			whatsop = true;
 			break;
@@ -762,7 +757,7 @@ RZ_API int rz_main_rz_asm(int argc, const char *argv[]) {
 	rz_asm_set_bits(as->a, (env_bits && *env_bits) ? atoi(env_bits) : bits);
 	rz_analysis_set_bits(as->analysis, (env_bits && *env_bits) ? atoi(env_bits) : bits);
 	as->a->syscall = rz_syscall_new();
-	rz_syscall_setup(as->a->syscall, arch, bits, cpu, kernel);
+	rz_syscall_setup(as->a->syscall, as->a->sdb_opcodes_path, arch, bits, cpu, kernel);
 	{
 		bool canbebig = rz_asm_set_big_endian(as->a, isbig);
 		if (isbig && !canbebig) {
@@ -917,6 +912,7 @@ RZ_API int rz_main_rz_asm(int argc, const char *argv[]) {
 				if (skip > len) {
 					eprintf("rz-asm: invalid skip value (skip %" PFMT64u " > %" PFMT64u " len).\n", skip, len);
 					ret = 1;
+					free(usrstr);
 					goto beach;
 				}
 				// eprintf ("SKIP (%s) (%lld)\n", usrstr, skip);

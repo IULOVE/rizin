@@ -14,6 +14,10 @@
 #define RZ_TEST_OS "darwin"
 #elif __WINDOWS__
 #define RZ_TEST_OS "windows"
+#elif __NetBSD__
+#define RZ_TEST_OS "netbsd"
+#elif __OpenBSD__
+#define RZ_TEST_OS "openbsd"
 #else
 #define RZ_TEST_OS "unknown"
 #endif
@@ -24,8 +28,12 @@
 #define RZ_TEST_ARCH "x64"
 #elif __arm__
 #define RZ_TEST_ARCH "arm"
-#elif __arm64__
+#elif __arm64__ || __aarch64__
 #define RZ_TEST_ARCH "arm64"
+#elif __powerpc__ || __powerpc64__
+#define RZ_TEST_ARCH "ppc"
+#elif __s390__ || __s390x__
+#define RZ_TEST_ARCH "sysz"
 #else
 #define RZ_TEST_ARCH "unknown"
 #endif

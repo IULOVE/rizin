@@ -16,7 +16,6 @@ commands:
         type: RZ_CMD_DESC_TYPE_ARGV_STATE
         default_mode: RZ_OUTPUT_MODE_TABLE
         modes:
-          - RZ_OUTPUT_MODE_RIZIN
           - RZ_OUTPUT_MODE_JSON
           - RZ_OUTPUT_MODE_QUIET
         details:
@@ -177,7 +176,6 @@ commands:
               - RZ_OUTPUT_MODE_STANDARD
               - RZ_OUTPUT_MODE_JSON
               - RZ_OUTPUT_MODE_TABLE
-              - RZ_OUTPUT_MODE_RIZIN
               - RZ_OUTPUT_MODE_QUIET
             args: []
           - name: dbt=
@@ -431,7 +429,6 @@ commands:
           - RZ_OUTPUT_MODE_JSON
           - RZ_OUTPUT_MODE_TABLE
           - RZ_OUTPUT_MODE_STANDARD
-          - RZ_OUTPUT_MODE_RIZIN
       - name: dec
         summary: Continue execution until matching expression
         cname: cmd_debug_esil_continue
@@ -581,7 +578,6 @@ commands:
         modes:
           - RZ_OUTPUT_MODE_QUIET
           - RZ_OUTPUT_MODE_STANDARD
-          - RZ_OUTPUT_MODE_RIZIN
       - name: dtl=
         summary: List all traces in ascii art
         cname: cmd_debug_traces_ascii
@@ -647,7 +643,6 @@ commands:
             args: []
             modes:
               - RZ_OUTPUT_MODE_STANDARD
-              - RZ_OUTPUT_MODE_RIZIN
           - name: dtgi
             summary: Interactive debug trace
             cname: cmd_debug_trace_interactive
@@ -668,13 +663,13 @@ commands:
             summary: Save trace sessions to disk
             args:
               - name: dir
-                type: RZ_CMD_ARG_TYPE_FILE
+                type: RZ_CMD_ARG_TYPE_FOLDER
           - name: dtsf
             cname: cmd_debug_load_trace_session
             summary: Load trace sessions to disk
             args:
               - name: dir
-                type: RZ_CMD_ARG_TYPE_FILE
+                type: RZ_CMD_ARG_TYPE_FOLDER
           - name: dtsm
             cname: cmd_debug_list_trace_session_mmap
             summary: List current memory map and hash
@@ -691,7 +686,6 @@ commands:
     type: RZ_CMD_DESC_TYPE_ARGV_STATE
     modes:
       - RZ_OUTPUT_MODE_STANDARD
-      - RZ_OUTPUT_MODE_RIZIN
       - RZ_OUTPUT_MODE_JSON
       - RZ_OUTPUT_MODE_QUIET
     args: []
@@ -774,7 +768,6 @@ commands:
         modes:
           - RZ_OUTPUT_MODE_STANDARD
           - RZ_OUTPUT_MODE_TABLE
-          - RZ_OUTPUT_MODE_RIZIN
           - RZ_OUTPUT_MODE_JSON
           - RZ_OUTPUT_MODE_QUIET
         args: []
@@ -802,14 +795,12 @@ commands:
             type: RZ_CMD_DESC_TYPE_ARGV_STATE
             modes:
               - RZ_OUTPUT_MODE_STANDARD
-              - RZ_OUTPUT_MODE_RIZIN
               - RZ_OUTPUT_MODE_JSON
             args: []
           - name: dmm.
             cname: cmd_debug_current_modules
             modes:
               - RZ_OUTPUT_MODE_STANDARD
-              - RZ_OUTPUT_MODE_RIZIN
             summary: List memory map of current module
             args: []
       - name: dm-
@@ -853,7 +844,6 @@ commands:
             type: RZ_CMD_DESC_TYPE_ARGV_STATE
             modes:
               - RZ_OUTPUT_MODE_STANDARD
-              - RZ_OUTPUT_MODE_RIZIN
               - RZ_OUTPUT_MODE_JSON
               - RZ_OUTPUT_MODE_QUIET
               - RZ_OUTPUT_MODE_QUIETEST
@@ -867,7 +857,6 @@ commands:
             type: RZ_CMD_DESC_TYPE_ARGV_STATE
             modes:
               - RZ_OUTPUT_MODE_STANDARD
-              - RZ_OUTPUT_MODE_RIZIN
               - RZ_OUTPUT_MODE_JSON
               - RZ_OUTPUT_MODE_QUIET
               - RZ_OUTPUT_MODE_QUIETEST
@@ -878,7 +867,6 @@ commands:
             type: RZ_CMD_DESC_TYPE_ARGV_STATE
             modes:
               - RZ_OUTPUT_MODE_STANDARD
-              - RZ_OUTPUT_MODE_RIZIN
               - RZ_OUTPUT_MODE_JSON
               - RZ_OUTPUT_MODE_QUIET
               - RZ_OUTPUT_MODE_QUIETEST
@@ -911,7 +899,6 @@ commands:
         cname: cmd_debug_dmS
         modes:
           - RZ_OUTPUT_MODE_STANDARD
-          - RZ_OUTPUT_MODE_RIZIN
         args:
           - name: addr|libname
             type: RZ_CMD_ARG_TYPE_STRING
@@ -1084,20 +1071,19 @@ commands:
             comment: Show all registers available
     subcommands:
       - name: dr
-        summary: Show registers with their values, or assign one (`dr reg=value`)
+        summary: Show registers with their values, or assign registers (`dr reg1=value reg2=value`)
         type: RZ_CMD_DESC_TYPE_ARGV_STATE
         cname: debug_regs
-        args_str: " [<filter> [= <value>]]"
+        args_str: " [<filter1> [= <value>] <filter2> [= <value>] ...]"
         modes:
           - RZ_OUTPUT_MODE_STANDARD
-          - RZ_OUTPUT_MODE_RIZIN
           - RZ_OUTPUT_MODE_TABLE
           - RZ_OUTPUT_MODE_JSON
           - RZ_OUTPUT_MODE_QUIET
         args:
-          - name: filter
+          - name: filters
             type: RZ_CMD_ARG_TYPE_REG_FILTER
-            flags: RZ_CMD_ARG_FLAG_LAST
+            flags: RZ_CMD_ARG_FLAG_ARRAY
             optional: true
       - name: dr=
         summary: Show registers in columns
@@ -1127,7 +1113,7 @@ commands:
             type: RZ_CMD_ARG_TYPE_REG_FILTER
             optional: true
       - name: drA
-        summary: Show values of default function drgument registers (A0, A1, A2, ...) with telescoping
+        summary: Show values of default function argument registers (A0, A1, A2, ...) with telescoping
         cname: debug_regs_args
         type: RZ_CMD_DESC_TYPE_ARGV_MODES
         details: [] # Explicitly empty to not show parent ones
@@ -1151,7 +1137,6 @@ commands:
         type: RZ_CMD_DESC_TYPE_ARGV_STATE
         modes:
           - RZ_OUTPUT_MODE_STANDARD
-          - RZ_OUTPUT_MODE_RIZIN
           - RZ_OUTPUT_MODE_TABLE
           - RZ_OUTPUT_MODE_JSON
           - RZ_OUTPUT_MODE_QUIET

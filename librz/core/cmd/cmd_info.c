@@ -147,16 +147,6 @@ RZ_IPI RzCmdStatus rz_cmd_info_query_handler(RzCore *core, int argc, const char 
 	return RZ_CMD_STATUS_OK;
 }
 
-RZ_IPI RzCmdStatus rz_cmd_info_show_header_info_handler(RzCore *core, int argc, const char **argv) {
-	RzBinObject *obj = rz_bin_cur_object(core->bin);
-	if (!obj || !obj->kv) {
-		RZ_LOG_ERROR("No object file loaded to query.\n");
-		return RZ_CMD_STATUS_ERROR;
-	}
-	rz_core_bin_export_info(core, RZ_MODE_RIZINCMD);
-	return RZ_CMD_STATUS_OK;
-}
-
 #define GET_CHECK_CUR_BINFILE(core) \
 	RzBinFile *bf = rz_bin_cur(core->bin); \
 	if (!bf) { \
@@ -276,7 +266,7 @@ RZ_IPI RzCmdStatus rz_cmd_info_section_bars_handler(RzCore *core, int argc, cons
 	}
 
 	int cols = rz_cons_get_size(NULL);
-	RzList *list = rz_list_newf((RzListFree)rz_listinfo_free);
+	RzList *list = rz_list_newf((RzListFree)rz_debug_listinfo_free);
 	if (!list) {
 		goto sections_err;
 	}
@@ -290,7 +280,7 @@ RZ_IPI RzCmdStatus rz_cmd_info_section_bars_handler(RzCore *core, int argc, cons
 		RzInterval vitv = (RzInterval){ section->vaddr, section->vsize };
 
 		rz_num_units(humansz, sizeof(humansz), section->size);
-		RzListInfo *info = rz_listinfo_new(section->name, pitv, vitv, section->perm, humansz);
+		RzDbgListInfo *info = rz_debug_listinfo_new(section->name, pitv, vitv, section->perm, humansz);
 		if (!info) {
 			RZ_LOG_ERROR("Cannot print section bars\n");
 			goto list_err;
@@ -302,7 +292,7 @@ RZ_IPI RzCmdStatus rz_cmd_info_section_bars_handler(RzCore *core, int argc, cons
 		RZ_LOG_ERROR("Cannot print section bars\n");
 		goto list_err;
 	}
-	rz_table_visual_list(table, list, core->offset, 1, cols, core->io->va);
+	rz_core_debug_listinfo_to_table(table, list, core->offset, 1, cols, core->io->va);
 
 	char *s = rz_table_tostring(table);
 	if (!s) {
@@ -413,9 +403,9 @@ RZ_IPI RzCmdStatus rz_cmd_info_fields_handler(RzCore *core, int argc, const char
 	return bool2status(rz_core_bin_fields_print(core, bf, state));
 }
 
-RZ_IPI RzCmdStatus rz_cmd_info_headers_handler(RzCore *core, int argc, const char **argv) {
+RZ_IPI RzCmdStatus rz_cmd_info_structured_data_handler(RzCore *core, int argc, const char **argv, RzOutputMode mode) {
 	GET_CHECK_CUR_BINFILE(core);
-	return bool2status(rz_core_bin_headers_print(core, bf));
+	return bool2status(rz_core_bin_structured_data_print(core, bf, mode));
 }
 
 RZ_IPI RzCmdStatus rz_cmd_info_binary_handler(RzCore *core, int argc, const char **argv, RzCmdStateOutput *state) {

@@ -51,13 +51,13 @@ E.g.: `Bug fix did not change the general behavior of the function. No documenta
 In order to contribute with patches or plugins, we encourage you to use the same
 coding style as the rest of the code base.
 
-* Use git-clang-format 16 to format your code. If clang-format-16 is not available on
+* Use git-clang-format-20 to format your code. If clang-format-20 is not available on
   your Debian-based distribution, you can install it from https://apt.llvm.org/.
   You should invoke it as below (after making sure that your local copy of `dev`
   is up-to-date and your branch is up-to-date with `dev`):
 
 ```bash
-git-clang-format-16 --extensions c,cpp,h,hpp,inc --style file dev
+git-clang-format-20 --extensions c,cpp,h,hpp,inc --style file dev
 ```
 
   There is a script available to run on all source files; you will need python and
@@ -357,13 +357,13 @@ Rizin is trying to comply with the Software Package Data Exchange® (SPDX®),
 an open standard to communicate in a clear way licenses and copyrights, among
 other things, of a software. All files in the repository should either have
 an header specifying the copyright and the license that apply or an entry in
-.reuse/dep5 file. All pieces of code copied from other projects should have
-a license/copyright entry as well.
+the [REUSE.toml](REUSE.toml) file. All pieces of code copied from other projects
+should have a license/copyright entry as well.
 
 In particular, the SPDX header may look like:
 ```C
 // SPDX-FileCopyrightText: 2021 RizinOrg <info@rizin.re>
-// SPDX-License-Identifier: LPGL-3.0-only
+// SPDX-License-Identifier: LGPL-3.0-only
 ```
 
 You can use the [REUSE Software](https://reuse.software/) to check the
@@ -376,7 +376,7 @@ In Rizin code, there are some conventions to help developers use pointers more s
 ```c
 #define RZ_IN        /* do not use, implicit */
 #define RZ_OUT       /* parameter is written, not read */
-#define RZ_INOUT     /* parameter is read and written */
+#define RZ_INOUT     /* parameter is read and written / return value is copy of RZ_INOUT parameter */
 #define RZ_OWN       /* pointer ownership is transferred */
 #define RZ_BORROW    /* pointer ownership is not transferred, it must not be freed by the receiver */
 #define RZ_NONNULL   /* pointer cannot be null */

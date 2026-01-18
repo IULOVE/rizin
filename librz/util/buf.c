@@ -205,23 +205,23 @@ static st64 buf_format(RzBuffer *dst, RzBuffer *src, const char *fmt, int n) {
 					goto err_exit;
 				}
 
-				if (tok->big_endian != RZ_SYS_ENDIAN && tok->type_size > 1) {
+				if ((RZ_HOST_IS_BIG_ENDIAN != (bool)tok->big_endian) && tok->type_size > 1) {
 					// just swap endianness if the host endianness
 					// is not the same and is not one byte
 					switch (tok->type_size) {
 					case 2: {
 						ut16 value = rz_read_ble16(tmp, tok->big_endian);
-						rz_write_ble16(tmp, value, RZ_SYS_ENDIAN);
+						rz_write_ble16(tmp, value, RZ_HOST_IS_BIG_ENDIAN);
 						break;
 					}
 					case 4: {
 						ut32 value = rz_read_ble32(tmp, tok->big_endian);
-						rz_write_ble32(tmp, value, RZ_SYS_ENDIAN);
+						rz_write_ble32(tmp, value, RZ_HOST_IS_BIG_ENDIAN);
 						break;
 					}
 					case 8: {
 						ut64 value = rz_read_ble64(tmp, tok->big_endian);
-						rz_write_ble64(tmp, value, RZ_SYS_ENDIAN);
+						rz_write_ble64(tmp, value, RZ_HOST_IS_BIG_ENDIAN);
 						break;
 					}
 					default:
@@ -289,7 +289,6 @@ static ut8 *get_whole_buf(RzBuffer *b, ut64 *size) {
 	} else if (b->type == RZ_BUFFER_MMAP) {
 		return buf_mmap_get_whole_buf(b, size);
 	} else {
-
 		rz_return_val_if_fail(b && size && b->methods, NULL);
 		if (b->methods->get_whole_buf) {
 			return b->methods->get_whole_buf(b, size);
@@ -559,7 +558,7 @@ RZ_API RZ_OWN RzBuffer *rz_buf_new_with_bytes(RZ_NULLABLE RZ_BORROW const ut8 *b
  * passed as argument. The bytes parameter can be NULL, but the length should
  * be set to 0.
  */
-RZ_API RZ_OWN RzBuffer *rz_buf_new_from_bytes(RZ_NULLABLE RZ_OWN const ut8 *bytes, ut64 len) {
+RZ_API RZ_OWN RzBuffer *rz_buf_new_from_bytes(RZ_NULLABLE RZ_OWN ut8 *bytes, ut64 len) {
 	rz_return_val_if_fail((bytes && len) || (!bytes && !len), NULL);
 
 	struct buf_bytes_user u = { 0 };
@@ -601,7 +600,7 @@ RZ_API RZ_OWN RzBuffer *rz_buf_new_with_io_fd(RZ_NONNULL void *iob, int fd) {
  * \param iob Pointer to RzIOBind structure.
  * \return Return the new allocated buffer.
  *
- * This buffer will use `rz_io_read_at()`/`rz_io_write_at()` as implemented by
+ * This buffer will use `rz_io_read_at_mapped()`/`rz_io_write_at()` as implemented by
  * the RzIOBind given.
  */
 RZ_API RZ_OWN RzBuffer *rz_buf_new_with_io(RZ_NONNULL void *iob) {
@@ -1570,4 +1569,9 @@ RZ_API st64 rz_buf_sleb128(RZ_NONNULL RzBuffer *buffer, RZ_NONNULL st64 *value) 
 	}
 	*value = sum;
 	return used;
+}
+
+RZ_API RzBufferType rz_buf_type(RZ_NONNULL const RzBuffer *b) {
+	rz_return_val_if_fail(b, RZ_BUFFER_INVALID);
+	return b->type;
 }

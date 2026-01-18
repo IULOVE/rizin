@@ -27,6 +27,7 @@
 #define st16  short
 #define ut8   unsigned char
 #define st8   signed char
+#define utptr uintptr_t
 #define boolt int
 
 #if defined(_MSC_VER)
@@ -124,13 +125,14 @@ typedef struct _utX {
 #define UT32_ALIGN(x) (x + (x - (x % sizeof(ut32))))
 #define UT16_ALIGN(x) (x + (x - (x % sizeof(ut16))))
 
-#define UT32_LO(x) ((ut32)((x)&UT32_MAX))
+#define UT32_LO(x) ((ut32)((x) & UT32_MAX))
 #define UT32_HI(x) ((ut32)(((ut64)(x)) >> 32) & UT32_MAX)
 
-#define RZ_BETWEEN(x, y, z) (((y) >= (x)) && ((y) <= (z)))
-#define RZ_ROUND(x, y)      ((x) % (y)) ? (x) + ((y) - ((x) % (y))) : (x)
-#define RZ_DIM(x, y, z)     (((x) < (y)) ? (y) : ((x) > (z)) ? (z) \
-							     : (x))
+#define RZ_BETWEEN(x, y, z)      (((y) >= (x)) && ((y) <= (z)))
+#define RZ_BETWEEN_EXCL(x, y, z) (((y) >= (x)) && ((y) < (z)))
+#define RZ_ROUND(x, y)           ((x) % (y)) ? (x) + ((y) - ((x) % (y))) : (x)
+#define RZ_DIM(x, y, z)          (((x) < (y)) ? (y) : ((x) > (z)) ? (z) \
+								  : (x))
 #ifndef RZ_MAX_DEFINED
 #define RZ_MAX(x, y) (((x) > (y)) ? (x) : (y))
 #define RZ_MAX_DEFINED
@@ -147,7 +149,7 @@ typedef struct _utX {
 /* copied from bithacks.h */
 #define B_IS_SET(x, n) (((x) & (1ULL << (n))) ? 1 : 0)
 #define B_SET(x, n)    ((x) |= (1ULL << (n)))
-#define B_EVEN(x)      (((x)&1) == 0)
+#define B_EVEN(x)      (((x) & 1) == 0)
 #define B_ODD(x)       (!B_EVEN((x)))
 #define B_UNSET(x, n)  ((x) &= ~(1ULL << (n)))
 #define B_TOGGLE(x, n) ((x) ^= (1ULL << (n)))

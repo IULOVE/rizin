@@ -164,7 +164,7 @@ features o32 n32
 |     ::    0x0040054e      lw    a3, 0(a3)
 |     ::    0x00400550      move  a1, a3
 |     ::    0x00400552      lapc.h a0, loc..LC0
-|     ::    0x00400556      lw    a3, 0x28(gp)
+|     ::    0x00400556      lw    a3, 0x28(gp)                         ; [0x420044:4]=0x4003ba ; reloc.printf
 |     ::    0x0040055a      jalrc ra, a3
 |     ::    0x0040055c      li    a3, 1
 |     ::,=< 0x0040055e      bc    loc..L10
@@ -178,7 +178,7 @@ features o32 n32
 |     ::|   0x0040056e      move  a3, a0
 |     :`==< 0x00400570      beqic a3, 0x10, 0x400582
 |     : |   0x00400574      lapc.h a0, loc..LC1
-|     : |   0x00400578      lw    a3, 0x2c(gp)
+|     : |   0x00400578      lw    a3, 0x2c(gp)                         ; [0x420048:4]=0x4003c0 ; reloc.puts
 |     : |   0x0040057c      jalrc ra, a3
 |     : |   0x0040057e      li    a3, 1
 |     :,==< 0x00400580      bc    loc..L10
@@ -188,14 +188,14 @@ features o32 n32
 |      ||   0x00400586      move  a3, a0
 |     ,===< 0x00400588      bnezc a3, loc..L12
 |     |||   0x0040058a      lapc.h a0, loc..LC2
-|     |||   0x0040058e      lw    a3, 0x2c(gp)
+|     |||   0x0040058e      lw    a3, 0x2c(gp)                         ; [0x420048:4]=0x4003c0 ; reloc.puts
 |     |||   0x00400592      jalrc ra, a3
 |     |||   0x00400594      li    a3, 1
 |    ,====< 0x00400596      bc    loc..L10
 |    ||||   ;-- .L12:
 |    |`---> 0x00400598      lapc.h a1, obj.seckrit
 |    | ||   0x0040059c      lapc.h a0, loc..LC3
-|    | ||   0x004005a0      lw    a3, 0x28(gp)
+|    | ||   0x004005a0      lw    a3, 0x28(gp)                         ; [0x420044:4]=0x4003ba ; reloc.printf
 |    | ||   0x004005a4      jalrc ra, a3
 |    | ||   0x004005a6      move  a3, zero
 |    | ||   ;-- .L10:
@@ -385,12 +385,36 @@ CMDS=<<EOF
 wx 01001104
 e asm.arch=mips
 e asm.bits=32
-e asm.arch=mips3
+e asm.cpu=mips3
 e asm.nbytes=4
-ao 1~type:[1]
+ao
 EOF
 EXPECT=<<EOF
-call
+address: 0x0
+opcode: bal 8
+disasm: bal 8
+pseudo: call 8
+mnemonic: bal
+description: branch and link
+mask: ff000000
+prefix: 0
+id: 225
+bytes: 01001104
+refptr: 0
+size: 4
+sign: false
+type: call
+cycles: 0
+esil: 0,1,8,<<<,1,&,==,$z,?{,pc,4,+,ra,=,,pc,=,}
+rzil: (seq (set ra (bv 64 0x8)) (jmp (bv 64 0x8)))
+opex:
+  operands:
+    - type: "imm"
+      value: 8
+jump: 0x00000008
+direction: exec
+delay: 1
+family: cpu
 EOF
 RUN
 
@@ -821,52 +845,6 @@ EXPECT=<<EOF
 EOF
 RUN
 
-NAME=mips regs
-FILE==
-CMDS=<<EOF
-e asm.arch=mips
-ar
-EOF
-EXPECT=<<EOF
-zero = 0x00000000
-at = 0x00000000
-v0 = 0x00000000
-v1 = 0x00000000
-a0 = 0x00000000
-a1 = 0x00000000
-a2 = 0x00000000
-a3 = 0x00000000
-t0 = 0x00000000
-t1 = 0x00000000
-t2 = 0x00000000
-t3 = 0x00000000
-t4 = 0x00000000
-t5 = 0x00000000
-t6 = 0x00000000
-t7 = 0x00000000
-s0 = 0x00000000
-s1 = 0x00000000
-s2 = 0x00000000
-s3 = 0x00000000
-s4 = 0x00000000
-s5 = 0x00000000
-s6 = 0x00000000
-s7 = 0x00000000
-t8 = 0x00000000
-t9 = 0x00000000
-k0 = 0x00000000
-k1 = 0x00000000
-gp = 0x00000000
-sp = 0x00000000
-fp = 0x00000000
-ra = 0x00000000
-pc = 0x00000000
-hi = 0x00000000
-lo = 0x00000000
-t = 0x00000000
-EOF
-RUN
-
 NAME=mips sp/bp tracking
 FILE=bins/elf/vars-mips-bp
 ARGS=-e bin.dbginfo=0
@@ -1260,5 +1238,334 @@ EXPECT=<<EOF
 |       :   0x00402c74      lw    a0, 0(v0)
 |       :   0x00402c78      lw    t9, -sym.imp.fprintf(gp)             ; [0x4352dc:4]=0x41e940 sym.imp.fprintf
 \       `=< 0x00402c7c      b     0x402c50
+EOF
+RUN
+
+NAME=mips ensure family is set
+FILE==
+CMDS=<<EOF
+e asm.arch=mips
+e asm.cpu=mips32r2
+wx 20204401
+ao
+echo '==============='
+wx b01e727e
+ao
+echo '==============='
+wx 8e422046
+ao
+echo '==============='
+wx 9a92c746
+ao
+echo '==============='
+wx b019477e
+ao
+echo '==============='
+wx b018477e
+ao
+echo '==============='
+wx 12510778
+ao
+echo '==============='
+e asm.cpu=mips32r6
+wx 0a000042
+ao
+echo '==============='
+wx ac02447d
+ao
+echo '==============='
+wx 0920407d
+ao
+echo '==============='
+wx 0f00447d
+ao
+EOF
+EXPECT=<<EOF
+address: 0x0
+opcode: add a0, t2, a0
+disasm: add a0, t2, a0
+pseudo: a0 = t2 + a0
+mnemonic: add
+description: adds two registers, trap on overflow
+mask: ffffffff
+prefix: 0
+id: 98
+bytes: 20204401
+refptr: 0
+size: 4
+sign: true
+type: add
+cycles: 0
+esil: 30,0x80000000,t2,a0,^,&,>>,31,0x80000000,t2,a0,+,&,>>,|,1,==,$z,?{,$$,1,TRAP,}{,t2,a0,+,a0,=,}
+rzil: (set a0 (cast 32 (msb (+ (var t2) (var a0))) (+ (var t2) (var a0))))
+opex:
+  operands:
+    - type: "reg"
+      value: "a0"
+    - type: "reg"
+      value: "t2"
+    - type: "reg"
+      value: "a0"
+family: cpu
+===============
+address: 0x0
+opcode: dpaqx_sa.w.ph ac3, s3, s2
+disasm: dpaqx_sa.w.ph ac3, s3, s2
+pseudo: asm("dpaqx_sa.w.ph ac3, s3, s2")
+mnemonic: dpaqx_sa.w.ph
+mask: ffffffff
+prefix: 0
+id: 541
+bytes: b01e727e
+refptr: 0
+size: 4
+sign: false
+type: null
+cycles: 0
+opex:
+  operands:
+    - type: "reg"
+      value: "ac3"
+    - type: "reg"
+      value: "s3"
+    - type: "reg"
+      value: "s2"
+family: mmx
+===============
+address: 0x0
+opcode: ceil.w.d f10, f8
+disasm: ceil.w.d f10, f8
+pseudo: asm("ceil.w.d f10, f8")
+mnemonic: ceil.w.d
+mask: ffffffff
+prefix: 0
+id: 323
+bytes: 8e422046
+refptr: 0
+size: 4
+sign: false
+type: null
+cycles: 0
+opex:
+  operands:
+    - type: "reg"
+      value: "f10"
+    - type: "reg"
+      value: "f8"
+family: fpu
+===============
+address: 0x0
+opcode: mulr.ps f10, f18, f7
+disasm: mulr.ps f10, f18, f7
+pseudo: asm("mulr.ps f10, f18, f7")
+mnemonic: mulr.ps
+mask: ffffffff
+prefix: 0
+id: 1003
+bytes: 9a92c746
+refptr: 0
+size: 4
+sign: false
+type: null
+cycles: 0
+opex:
+  operands:
+    - type: "reg"
+      value: "f10"
+    - type: "reg"
+      value: "f18"
+    - type: "reg"
+      value: "f7"
+family: fpu
+===============
+address: 0x0
+opcode: mulsaq_s.w.ph ac3, s2, a3
+disasm: mulsaq_s.w.ph ac3, s2, a3
+pseudo: asm("mulsaq_s.w.ph ac3, s2, a3")
+mnemonic: mulsaq_s.w.ph
+mask: ffffffff
+prefix: 0
+id: 1006
+bytes: b019477e
+refptr: 0
+size: 4
+sign: false
+type: mul
+cycles: 0
+opex:
+  operands:
+    - type: "reg"
+      value: "ac3"
+    - type: "reg"
+      value: "s2"
+    - type: "reg"
+      value: "a3"
+family: mmx
+===============
+address: 0x0
+opcode: mulsa.w.ph ac3, s2, a3
+disasm: mulsa.w.ph ac3, s2, a3
+pseudo: asm("mulsa.w.ph ac3, s2, a3")
+mnemonic: mulsa.w.ph
+mask: ffffffff
+prefix: 0
+id: 1007
+bytes: b018477e
+refptr: 0
+size: 4
+sign: false
+type: mul
+cycles: 0
+opex:
+  operands:
+    - type: "reg"
+      value: "ac3"
+    - type: "reg"
+      value: "s2"
+    - type: "reg"
+      value: "a3"
+family: mmx
+===============
+address: 0x0
+opcode: mulv.b w4, w10, w7
+disasm: mulv.b w4, w10, w7
+pseudo: asm("mulv.b w4, w10, w7")
+mnemonic: mulv.b
+mask: ffffffff
+prefix: 0
+id: 1011
+bytes: 12510778
+refptr: 0
+size: 4
+sign: false
+type: mul
+cycles: 0
+opex:
+  operands:
+    - type: "reg"
+      value: "w4"
+    - type: "reg"
+      value: "w10"
+    - type: "reg"
+      value: "w7"
+family: mmx
+===============
+address: 0x0
+opcode: tlbgwi
+disasm: tlbgwi
+pseudo: asm("tlbgwi")
+mnemonic: tlbgwi
+mask: ffffffff
+prefix: 0
+id: 1321
+bytes: 0a000042
+refptr: 0
+size: 4
+sign: false
+type: null
+cycles: 0
+opex:
+  operands: []
+family: virt
+===============
+address: 0x0
+opcode: lbe a0, 5(t2)
+disasm: lbe a0, 5(t2)
+pseudo: asm("lbe a0, 5(t2)")
+mnemonic: lbe
+mask: ffffffff
+prefix: 0
+id: 797
+bytes: ac02447d
+refptr: 0
+size: 4
+sign: false
+type: null
+cycles: 0
+rzil: (set a0 (cast 32 (msb (loadw 0 8 (+ (var t2) (bv 32 0x5)))) (loadw 0 8 (+ (var t2) (bv 32 0x5)))))
+opex:
+  operands:
+    - type: "reg"
+      value: "a0"
+    - type: "mem"
+      base: "t2"
+      disp: 5
+family: virt
+===============
+address: 0x0
+opcode: yield a0, t2
+disasm: yield a0, t2
+pseudo: asm("yield a0, t2")
+mnemonic: yield
+mask: ffffffff
+prefix: 0
+id: 1359
+bytes: 0920407d
+refptr: 0
+size: 4
+sign: false
+type: null
+cycles: 0
+opex:
+  operands:
+    - type: "reg"
+      value: "a0"
+    - type: "reg"
+      value: "t2"
+family: thread
+===============
+address: 0x0
+opcode: crc32b a0, t2, a0
+disasm: crc32b a0, t2, a0
+pseudo: asm("crc32b a0, t2, a0")
+mnemonic: crc32b
+mask: ffffffff
+prefix: 0
+id: 425
+bytes: 0f00447d
+refptr: 0
+size: 4
+sign: false
+type: null
+cycles: 0
+opex:
+  operands:
+    - type: "reg"
+      value: "a0"
+    - type: "reg"
+      value: "t2"
+    - type: "reg"
+      value: "a0"
+family: crpt
+EOF
+RUN
+
+NAME=pdf main mips be
+FILE=bins/elf/analysis/crackmips
+CMDS=<<EOF
+aaa
+agf @ 0x00400820
+EOF
+EXPECT=<<EOF
+.-----------------------------------------.
+|  0x400820                               |
+| ; [13] -r-x section size 272 named .plt |
+|   ; XREFS(23)                           |
+|   ;-- section..plt:                     |
+|   ;-- .plt:                             |
+| sym._PROCEDURE_LINKAGE_TABLE();         |
+| ; 'A'                                   |
+| lui gp, 0x41                            |
+| ; [0x422884:4]=-1                       |
+| lw t9, 0x5424(gp)                       |
+| ;-- waitpid:                            |
+| addiu gp, gp, 0x5424                    |
+| subu t8, t8, gp                         |
+| move t7, ra                             |
+| srl t8, t8, 2                           |
+| ;-- SHA256_Update:                      |
+| jalr t9                                 |
+| addiu t8, t8, -2                        |
+`-----------------------------------------'
 EOF
 RUN

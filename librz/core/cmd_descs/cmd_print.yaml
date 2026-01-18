@@ -470,7 +470,6 @@ commands:
         modes:
           - RZ_OUTPUT_MODE_STANDARD
           - RZ_OUTPUT_MODE_JSON
-          - RZ_OUTPUT_MODE_RIZIN
           - RZ_OUTPUT_MODE_QUIET
         args:
           - name: format
@@ -504,7 +503,6 @@ commands:
         modes:
           - RZ_OUTPUT_MODE_STANDARD
           - RZ_OUTPUT_MODE_JSON
-          - RZ_OUTPUT_MODE_RIZIN
           - RZ_OUTPUT_MODE_QUIET
         args:
           - name: formatname
@@ -664,29 +662,40 @@ commands:
           - text: "pf 'tt troll plop'"
             comment: "Print time stamps with labels 'troll' and 'plop'"
   - name: pF
-    summary: Print parsed ASN.1, PKCS, X509, ProtoBuf, AXML, etc.. formats
+    summary: Deserializes ASN.1, PKCS, X509, ProtoBuf, AXML, etc.. formats
     subcommands:
       - name: pFa
-        summary: Decode ASN.1 from current block
-        cname: cmd_print_asn1
-        modes:
-          - RZ_OUTPUT_MODE_STANDARD
-          - RZ_OUTPUT_MODE_QUIET
-        args: []
+        summary: Deserializes the ASN.1 DER structure from the current block
+        subcommands:
+        - name: pFa
+          summary: Deserializes the ASN.1 DER structure from the current block as a hexdump.
+          cname: cmd_print_asn1
+          modes:
+            - RZ_OUTPUT_MODE_STANDARD
+          args: []
+        - name: pFas
+          summary: Deserializes the ASN.1 DER structure from the current block as a structured data format.
+          cname: cmd_print_asn1_structure
+          type: RZ_CMD_DESC_TYPE_ARGV_STATE
+          modes:
+            - RZ_OUTPUT_MODE_STANDARD
+            - RZ_OUTPUT_MODE_JSON
+            - RZ_OUTPUT_MODE_QUIET
+          args: []
       - name: pFb
-        summary: Decode raw protobuf from current block
+        summary: Deserializes raw protobuf from current block as a hexdump.
         cname: cmd_print_protobuf
         subcommands:
           - name: pFb
-            summary: Decode raw protobuf from current block
+            summary: Deserializes raw protobuf from current block as a hexdump.
             cname: cmd_print_protobuf_standard
             args: []
           - name: pFbv
-            summary: Decode raw protobuf from current block (verbose)
+            summary: Deserializes raw protobuf from current block  as a hexdump(verbose).
             cname: cmd_print_protobuf_verbose
             args: []
       - name: pFp
-        summary: Decode PKCS7 from current block
+        summary: Deserializes PKCS7 from current block as a structured data format.
         cname: cmd_print_pkcs7
         type: RZ_CMD_DESC_TYPE_ARGV_STATE
         modes:
@@ -694,62 +703,25 @@ commands:
           - RZ_OUTPUT_MODE_JSON
         args: []
       - name: pFx
-        summary: Decode X.509 from current block
+        summary: Deserializes X.509 from current block as a structured data format.
         cname: cmd_print_x509
         type: RZ_CMD_DESC_TYPE_ARGV_STATE
         modes:
           - RZ_OUTPUT_MODE_STANDARD
           - RZ_OUTPUT_MODE_JSON
         args: []
+      - name: pF8
+        summary: Deserializes PKCS#8 private keys from current block as a structured data format.
+        cname: cmd_print_pkcs8_pkey
+        type: RZ_CMD_DESC_TYPE_ARGV_STATE
+        modes:
+          - RZ_OUTPUT_MODE_STANDARD
+          - RZ_OUTPUT_MODE_JSON
+        args: []
       - name: pFA
-        summary: Decode Android Binary XML from current block
+        summary: Deserializes Android Binary XML from current block as XML format.
         cname: cmd_print_axml
         args: []
-  - name: pg
-    summary: Print gadgets
-    cname: cmd_print_gadget
-    subcommands:
-      - name: pg
-        summary: Add a new gadget / Print all existing gadgets
-        cname: cmd_print_gadget_add
-        args:
-          - name: x
-            type: RZ_CMD_ARG_TYPE_NUM
-            optional: true
-          - name: y
-            type: RZ_CMD_ARG_TYPE_NUM
-            optional: true
-          - name: w
-            type: RZ_CMD_ARG_TYPE_NUM
-            optional: true
-          - name: h
-            type: RZ_CMD_ARG_TYPE_NUM
-            optional: true
-          - name: cmd
-            type: RZ_CMD_ARG_TYPE_STRING
-            optional: true
-      - name: pg*
-        summary: Print all gadgets as Rizin commands
-        cname: cmd_print_gadget_print_as_rizin
-        args: []
-      - name: pg-*
-        summary: Remove all gadgets
-        cname: cmd_print_gadget_remove
-        args: []
-      - name: pgm
-        summary: Move the position of the n-th gadget
-        cname: cmd_print_gadget_move
-        args:
-          - name: n
-            type: RZ_CMD_ARG_TYPE_NUM
-          - name: x
-            type: RZ_CMD_ARG_TYPE_NUM
-          - name: y
-            type: RZ_CMD_ARG_TYPE_NUM
-          - name: w
-            type: RZ_CMD_ARG_TYPE_NUM
-          - name: h
-            type: RZ_CMD_ARG_TYPE_NUM
   - name: ph
     summary: Print hash/message digest or entropy
     cname: cmd_print_default
@@ -766,7 +738,7 @@ commands:
         type: RZ_CMD_DESC_TYPE_ARGV_STATE
         modes:
           - RZ_OUTPUT_MODE_STANDARD
-          - RZ_OUTPUT_MODE_RIZIN
+          - RZ_OUTPUT_MODE_TABLE
           - RZ_OUTPUT_MODE_JSON
           - RZ_OUTPUT_MODE_QUIET
         args: []
@@ -924,6 +896,13 @@ commands:
           - name: len
             type: RZ_CMD_ARG_TYPE_RZNUM
             optional: true
+      - name: "ppd/"
+        summary: Return the offset where <value> appears in the default De Bruijn pattern
+        description: Honors cfg.bigendian to interpret <value> before searching through the ppd pattern
+        cname: print_pattern_debrujin_find
+        args:
+          - name: value
+            type: RZ_CMD_ARG_TYPE_RZNUM
       - name: ppf
         summary: Print buffer filled with 0xFF
         cname: print_pattern_oxff
@@ -1234,7 +1213,6 @@ commands:
         modes:
           - RZ_OUTPUT_MODE_STANDARD
           - RZ_OUTPUT_MODE_JSON
-          - RZ_OUTPUT_MODE_RIZIN
         args:
           - name: repeat
             type: RZ_CMD_ARG_TYPE_NUM
@@ -1246,7 +1224,6 @@ commands:
         modes:
           - RZ_OUTPUT_MODE_STANDARD
           - RZ_OUTPUT_MODE_JSON
-          - RZ_OUTPUT_MODE_RIZIN
         args:
           - name: repeat
             type: RZ_CMD_ARG_TYPE_NUM
@@ -1258,7 +1235,6 @@ commands:
         modes:
           - RZ_OUTPUT_MODE_STANDARD
           - RZ_OUTPUT_MODE_JSON
-          - RZ_OUTPUT_MODE_RIZIN
         args:
           - name: repeat
             type: RZ_CMD_ARG_TYPE_NUM
@@ -1270,7 +1246,6 @@ commands:
         modes:
           - RZ_OUTPUT_MODE_STANDARD
           - RZ_OUTPUT_MODE_JSON
-          - RZ_OUTPUT_MODE_RIZIN
         args:
           - name: repeat
             type: RZ_CMD_ARG_TYPE_NUM
@@ -1282,7 +1257,6 @@ commands:
         modes:
           - RZ_OUTPUT_MODE_STANDARD
           - RZ_OUTPUT_MODE_JSON
-          - RZ_OUTPUT_MODE_RIZIN
         args:
           - name: repeat
             type: RZ_CMD_ARG_TYPE_NUM
@@ -1474,7 +1448,6 @@ commands:
               - RZ_OUTPUT_MODE_STANDARD
               - RZ_OUTPUT_MODE_JSON
               - RZ_OUTPUT_MODE_TABLE
-              - RZ_OUTPUT_MODE_RIZIN
             args:
               - name: len
                 type: RZ_CMD_ARG_TYPE_RZNUM
@@ -1488,7 +1461,6 @@ commands:
               - RZ_OUTPUT_MODE_STANDARD
               - RZ_OUTPUT_MODE_JSON
               - RZ_OUTPUT_MODE_TABLE
-              - RZ_OUTPUT_MODE_RIZIN
             args:
               - name: len
                 type: RZ_CMD_ARG_TYPE_RZNUM
@@ -1502,7 +1474,6 @@ commands:
               - RZ_OUTPUT_MODE_STANDARD
               - RZ_OUTPUT_MODE_JSON
               - RZ_OUTPUT_MODE_TABLE
-              - RZ_OUTPUT_MODE_RIZIN
             args:
               - name: len
                 type: RZ_CMD_ARG_TYPE_RZNUM
@@ -1516,7 +1487,6 @@ commands:
               - RZ_OUTPUT_MODE_STANDARD
               - RZ_OUTPUT_MODE_JSON
               - RZ_OUTPUT_MODE_TABLE
-              - RZ_OUTPUT_MODE_RIZIN
             args:
               - name: len
                 type: RZ_CMD_ARG_TYPE_RZNUM
@@ -1530,7 +1500,6 @@ commands:
               - RZ_OUTPUT_MODE_STANDARD
               - RZ_OUTPUT_MODE_JSON
               - RZ_OUTPUT_MODE_TABLE
-              - RZ_OUTPUT_MODE_RIZIN
             args:
               - name: len
                 type: RZ_CMD_ARG_TYPE_RZNUM

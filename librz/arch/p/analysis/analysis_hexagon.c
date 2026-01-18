@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2021 Rot127 <unisono@quyllur.org>
+// SPDX-FileCopyrightText: 2021 Rot127 <rot127@posteo.com>
 // SPDX-License-Identifier: LGPL-3.0-only
 
 // LLVM commit: b6f51787f6c8e77143f0aef6b58ddc7c55741d5c
@@ -31,11 +31,15 @@ RZ_API int hexagon_v6_op(RzAnalysis *analysis, RzAnalysisOp *op, ut64 addr, cons
 	// Disassemble as many instructions as possible from the buffer.
 	HexReversedOpcode rev = { .action = HEXAGON_ANALYSIS, .ana_op = op, .asm_op = NULL, .state = NULL, .pkt_fully_decoded = false, .bytes_buf = buf, .bytes_buf_len = len };
 	hexagon_reverse_opcode(&rev, addr, NULL, analysis);
+	HexPkt *p = hex_get_pkt(rev.state, addr);
+	if (p) {
+		rev.pkt_fully_decoded = p->is_valid;
+	}
 	if (mask & RZ_ANALYSIS_OP_MASK_IL) {
 		op->il_op = hex_get_il_op(addr, rev.pkt_fully_decoded, rev.state);
 	}
 
-	return HEX_INSN_SIZE;
+	return op->size;
 }
 
 static RzAnalysisILConfig *rz_hexagon_il_config(RzAnalysis *a) {

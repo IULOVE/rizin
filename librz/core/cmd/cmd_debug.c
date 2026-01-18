@@ -65,8 +65,7 @@ static void cmd_debug_cont_syscall(RzCore *core, const char *_str) {
 			if (sig == -1) { // trace ALL syscalls
 				syscalls[i] = -1;
 			} else if (sig == 0) {
-				sig = rz_syscall_get_num(core->analysis->syscall, sysnumstr);
-				if (sig == -1) {
+				if (!rz_syscall_get_num(core->analysis->syscall, sysnumstr, &sig)) {
 					RZ_LOG_ERROR("core: Unknown syscall number\n");
 					free(str);
 					free(syscalls);
@@ -293,7 +292,7 @@ static bool step_until_inst(RzCore *core, const char *instr, bool regex) {
 		/* TODO: disassemble instruction and strstr */
 		rz_asm_set_pc(core->rasm, pc);
 		// TODO: speedup if instructions are in the same block as the previous
-		rz_io_read_at(core->io, pc, buf, sizeof(buf));
+		rz_io_read_at_mapped(core->io, pc, buf, sizeof(buf));
 		RzAsmOp asmop = { 0 };
 		ret = rz_asm_disassemble(core->rasm, &asmop, buf, sizeof(buf));
 		rz_cons_printf("0x%08" PFMT64x " %d %s\n", pc, ret, rz_asm_op_get_asm(&asmop)); // asmop.buf_asm);
@@ -369,7 +368,7 @@ static bool step_until_optype(RzCore *core, RzList /*<char *>*/ *optypes_list) {
 			rz_core_esil_step(core, UT64_MAX, NULL, NULL, false);
 			pc = rz_reg_getv(core->analysis->reg, "PC");
 		}
-		rz_io_read_at(core->io, pc, buf, sizeof(buf));
+		rz_io_read_at_mapped(core->io, pc, buf, sizeof(buf));
 		rz_analysis_op_init(&op);
 		if (rz_analysis_op(core->dbg->analysis, &op, pc, buf, sizeof(buf), RZ_ANALYSIS_OP_MASK_BASIC) < 1) {
 			RZ_LOG_ERROR("rz_analysis_op failed\n");
@@ -505,7 +504,7 @@ static void cmd_debug_backtrace(RzCore *core, ut64 len) {
 			oaddr = addr;
 			/* XXX Bottleneck..we need to reuse the bytes read by traptrace */
 			// XXX Do asm.arch should define the max size of opcode?
-			rz_io_read_at(core->io, addr, buf, 32); // XXX longer opcodes?
+			rz_io_read_at_mapped(core->io, addr, buf, 32); // XXX longer opcodes?
 			rz_analysis_op_fini(&aop);
 			rz_analysis_op_init(&aop);
 			rz_analysis_op(core->analysis, &aop, addr, buf, sizeof(buf), RZ_ANALYSIS_OP_MASK_BASIC);
@@ -548,7 +547,7 @@ static int dump_maps(RzCore *core, int perm, const char *filename) {
 				free(buf);
 				continue;
 			}
-			rz_io_read_at(core->io, map->addr, buf, map->size);
+			rz_io_read_at_mapped(core->io, map->addr, buf, map->size);
 			char *file = filename
 				? rz_str_dup(filename)
 				: rz_str_newf("0x%08" PFMT64x "-0x%08" PFMT64x "-%s.dmp",
@@ -577,19 +576,7 @@ static void cmd_debug_current_modules(RzCore *core, RzOutputMode mode) { // "dmm
 		if (!(addr >= map->addr && addr < map->addr_end)) {
 			continue;
 		}
-		if (mode == RZ_OUTPUT_MODE_STANDARD) {
-			rz_cons_printf("0x%08" PFMT64x " 0x%08" PFMT64x "  %s\n", map->addr, map->addr_end, map->file);
-		} else if (mode == RZ_OUTPUT_MODE_RIZIN) {
-			/* Escape backslashes (e.g. for Windows). */
-			char *escaped_path = rz_str_escape(map->file);
-			char *filtered_name = rz_str_dup(map->name);
-			rz_name_filter(filtered_name, 0, true);
-			rz_cons_printf("f mod.%s @ 0x%08" PFMT64x "\n",
-				filtered_name, map->addr);
-			rz_cons_printf("oba 0x%08" PFMT64x " %s\n", map->addr, escaped_path);
-			free(escaped_path);
-			free(filtered_name);
-		}
+		rz_cons_printf("0x%08" PFMT64x " 0x%08" PFMT64x "  %s\n", map->addr, map->addr_end, map->file);
 	}
 	rz_list_free(list);
 }
@@ -613,16 +600,6 @@ static void cmd_debug_modules(RzCore *core, RzCmdStateOutput *state) { // "dmm"
 			pj_ks(pj, "file", map->file);
 			pj_ks(pj, "name", map->name);
 			pj_end(pj);
-		} else if (mode == RZ_OUTPUT_MODE_RIZIN) {
-			/* Escape backslashes (e.g. for Windows). */
-			char *escaped_path = rz_str_escape(map->file);
-			char *filtered_name = rz_str_dup(map->name);
-			rz_name_filter(filtered_name, 0, true);
-			rz_cons_printf("f mod.%s @ 0x%08" PFMT64x "\n",
-				filtered_name, map->addr);
-			rz_cons_printf("oba 0x%08" PFMT64x " %s\n", map->addr, escaped_path);
-			free(escaped_path);
-			free(filtered_name);
 		}
 	}
 	rz_cmd_state_output_array_end(state);
@@ -699,7 +676,8 @@ static bool get_bin_info(RzCore *core, const char *file, ut64 baseaddr,
 	}
 	rz_core_bin_print(core, bf, action, filter, state, NULL);
 	rz_bin_file_delete(core->bin, bf);
-	rz_bin_file_set_cur_binfile(core->bin, obf);
+	rz_bin_file_set_obj(obf, obf->o);
+	rz_bin_set_cur_binfile(core->bin, obf);
 	rz_io_fd_close(core->io, fd);
 	return true;
 }
@@ -767,7 +745,7 @@ RZ_IPI RzCmdStatus rz_cmd_debug_map_current_handler(RzCore *core, int argc, cons
 	ut64 addr = core->offset;
 	// RZ_OUTPUT_MODE_LONG is workaround for '.'
 	RzCmdStateOutput state = { 0 };
-	rz_cmd_state_output_init(&state, RZ_OUTPUT_MODE_LONG);
+	rz_cmd_state_output_init(&state, RZ_OUTPUT_MODE_LONG, core);
 	rz_core_debug_map_print(core, addr, &state);
 	rz_cmd_state_output_print(&state);
 	rz_cmd_state_output_fini(&state);
@@ -947,11 +925,8 @@ RZ_IPI RzCmdStatus rz_cmd_debug_dmS_handler(RzCore *core, int argc, const char *
 	RzListIter *iter;
 	RzDebugMap *map;
 	ut64 addr;
-	const char *libname = NULL, *sectname = NULL, *mode = "";
+	const char *libname = NULL, *sectname = NULL;
 	ut64 baddr = 0LL;
-	if (m == RZ_OUTPUT_MODE_RIZIN) {
-		mode = "-r ";
-	}
 	addr = UT64_MAX;
 	if (argc == 3) {
 		sectname = argv[2];
@@ -981,10 +956,10 @@ RZ_IPI RzCmdStatus rz_cmd_debug_dmS_handler(RzCore *core, int argc, const char *
 			/* TODO: do not spawn. use RzBin API */
 			if (sectname) {
 				char *sect = rz_str_escape(sectname);
-				res = rz_sys_cmd_strf("env RZ_BIN_PREFIX=\"%s\" rz-bin %s-B 0x%08" PFMT64x " -S \"%s\" | grep \"%s\"", name, mode, baddr, filesc, sect);
+				res = rz_sys_cmd_strf("env RZ_BIN_PREFIX=\"%s\" rz-bin -B 0x%08" PFMT64x " -S \"%s\" | grep \"%s\"", name, baddr, filesc, sect);
 				free(sect);
 			} else {
-				res = rz_sys_cmd_strf("env RZ_BIN_PREFIX=\"%s\" rz-bin %s-B 0x%08" PFMT64x " -S \"%s\"", name, mode, baddr, filesc);
+				res = rz_sys_cmd_strf("env RZ_BIN_PREFIX=\"%s\" rz-bin -B 0x%08" PFMT64x " -S \"%s\"", name, baddr, filesc);
 			}
 			free(filesc);
 			rz_cons_println(res);
@@ -997,6 +972,7 @@ RZ_IPI RzCmdStatus rz_cmd_debug_dmS_handler(RzCore *core, int argc, const char *
 	}
 	return RZ_CMD_STATUS_OK;
 }
+
 // dml
 RZ_IPI RzCmdStatus rz_cmd_debug_dml_handler(RzCore *core, int argc, const char **argv) {
 	CMD_CHECK_DEBUG_DEAD(core);
@@ -1040,7 +1016,11 @@ RZ_IPI RzCmdStatus rz_cmd_debug_dmL_handler(RzCore *core, int argc, const char *
 }
 
 static RzCmdStatus call_map_jemalloc(RzCore *core, char type, const char *arg) {
-	CMD_CHECK_DEBUG_DEAD(core);
+	// Only check debug mode when no argument is provided (symbol resolution needed)
+	// With address arguments we can still work in static mode
+	if (!arg || arg[0] == '\0') {
+		CMD_CHECK_DEBUG_DEAD(core);
+	}
 #if HAVE_JEMALLOC
 	if (core->rasm->bits == 64) {
 		cmd_dbg_map_jemalloc_64(core, type, arg);
@@ -1090,34 +1070,15 @@ static void backtrace_vars(RzCore *core, RzList /*<RzDebugFrame *>*/ *frames) {
 		rz_reg_setv(r, bp, s);
 		rz_reg_setv(r, sp, b);
 		//////////
-		char flagdesc[1024], flagdesc2[1024];
-		RzFlagItem *fi = rz_flag_get_at(core->flags, f->addr, true);
-		flagdesc[0] = flagdesc2[0] = 0;
-		if (fi) {
-			if (fi->offset != f->addr) {
-				int delta = (int)(f->addr - fi->offset);
-				if (delta > 0) {
-					snprintf(flagdesc, sizeof(flagdesc),
-						"%s+%d", fi->name, delta);
-				} else if (delta < 0) {
-					snprintf(flagdesc, sizeof(flagdesc),
-						"%s%d", fi->name, delta);
-				} else {
-					snprintf(flagdesc, sizeof(flagdesc),
-						"%s", fi->name);
-				}
-			} else {
-				snprintf(flagdesc, sizeof(flagdesc),
-					"%s", fi->name);
-			}
-		}
+		char *flagdesc = rz_core_addr_get_flag_offset(core->flags, f->addr);
 		//////////
 		RzAnalysisFunction *fcn = rz_analysis_get_fcn_in(core->analysis, f->addr, 0);
 		// char *str = rz_str_newf ("[frame %d]", n);
 		rz_cons_printf("%d  0x%08" PFMT64x " sp: 0x%08" PFMT64x " %-5d"
-			       "[%s]  %s %s\n",
+			       "[%s]  %s\n",
 			n, f->addr, f->sp, (int)f->size,
-			fcn ? fcn->name : "??", flagdesc, flagdesc2);
+			fcn ? fcn->name : "??", flagdesc ? flagdesc : "");
+		free(flagdesc);
 		rz_cons_push();
 		char *res = rz_core_analysis_all_vars_display(core, fcn, true);
 		rz_cons_pop();
@@ -1244,7 +1205,6 @@ static RTreeNode *add_trace_tree_child(HtUP *ht, RTree *t, RTreeNode *cur, ut64 
 static RzCore *_core = NULL;
 
 static void trace_traverse_pre(RTreeNode *n, RTreeVisitor *vis) {
-	const char *name = "";
 	struct trace_node *tn = n->data;
 	unsigned int i;
 	if (!tn)
@@ -1252,13 +1212,12 @@ static void trace_traverse_pre(RTreeNode *n, RTreeVisitor *vis) {
 	for (i = 0; i < n->depth - 1; i++) {
 		rz_cons_printf("  ");
 	}
+	char *name = NULL;
 	if (_core) {
-		RzFlagItem *f = rz_flag_get_at(_core->flags, tn->addr, true);
-		if (f) {
-			name = f->name;
-		}
+		name = rz_core_addr_get_flag_offset(_core->flags, tn->addr);
 	}
-	rz_cons_printf(" 0x%08" PFMT64x " refs %d %s\n", tn->addr, tn->refs, name);
+	rz_cons_printf(" 0x%08" PFMT64x " refs %d %s\n", tn->addr, tn->refs, name ? name : "");
+	free(name);
 }
 
 static void trace_traverse(RTree *t) {
@@ -1313,7 +1272,7 @@ static void do_debug_trace_calls(RzCore *core, ut64 from, ut64 to, ut64 final_ad
 		}
 		addr_in_range = addr >= from && addr < to;
 
-		rz_io_read_at(core->io, addr, buf, sizeof(buf));
+		rz_io_read_at_mapped(core->io, addr, buf, sizeof(buf));
 		rz_analysis_op_init(&aop);
 		rz_analysis_op(core->analysis, &aop, addr, buf, sizeof(buf), RZ_ANALYSIS_OP_MASK_BASIC);
 		eprintf("%d %" PFMT64x "\r", n++, addr);
@@ -1696,13 +1655,6 @@ RZ_IPI RzCmdStatus rz_cmd_debug_list_bp_handler(RzCore *core, int argc, const ch
 				b->enabled ? "enabled" : "disabled", rz_bp_is_valid(core->dbg->bp, b) ? "valid" : "invalid",
 				rz_str_get(b->data), rz_str_get(b->cond), rz_str_get(b->name), rz_str_get(b->module_name));
 			break;
-		case RZ_OUTPUT_MODE_RIZIN:
-			if (b->module_name) {
-				rz_cons_printf("dbm %s %" PFMT64d "\n", b->module_name, b->module_delta);
-			} else {
-				rz_cons_printf("db @ 0x%08" PFMT64x "\n", b->addr);
-			}
-			break;
 		case RZ_OUTPUT_MODE_JSON:
 			pj_o(pj);
 			pj_kN(pj, "addr", b->addr);
@@ -2015,10 +1967,6 @@ RZ_IPI RzCmdStatus rz_cmd_debug_display_bt_handler(RzCore *core, int argc, const
 		return RZ_CMD_STATUS_ERROR;
 	}
 	RzOutputMode mode = state->mode;
-	if (mode == RZ_OUTPUT_MODE_RIZIN) {
-		rz_list_reverse(list);
-		rz_cons_printf("f-bt.*\n");
-	}
 
 	int i = 0;
 	RzListIter *iter;
@@ -2034,12 +1982,6 @@ RZ_IPI RzCmdStatus rz_cmd_debug_display_bt_handler(RzCore *core, int argc, const
 				i++, bt->pcstr, bt->spstr, bt->frame->size, bt->fcn ? bt->fcn->name : "??",
 				bt->flagdesc ? "  " : "", rz_str_get(bt->flagdesc),
 				bt->flagdesc2 ? " " : "", rz_str_get(bt->flagdesc2));
-			break;
-		}
-		case RZ_OUTPUT_MODE_RIZIN: {
-			rz_cons_printf("f bt.frame%d @ 0x%08" PFMT64x "\n", i, bt->frame->addr);
-			rz_cons_printf("f bt.frame%d.stack %d @ 0x%08" PFMT64x "\n", i, bt->frame->size, bt->frame->sp);
-			i++;
 			break;
 		}
 		case RZ_OUTPUT_MODE_JSON: {
@@ -2558,7 +2500,7 @@ RZ_IPI RzCmdStatus rz_cmd_debug_step_prog_handler(RzCore *core, int argc, const 
 	for (int i = 0; i < times; i++) {
 		rz_debug_reg_sync(core->dbg, RZ_REG_TYPE_GPR, false);
 		ut64 addr = rz_debug_reg_get(core->dbg, "PC");
-		rz_io_read_at(core->io, addr, buf, sizeof(buf));
+		rz_io_read_at_mapped(core->io, addr, buf, sizeof(buf));
 		RzAnalysisOp aop = { 0 };
 		rz_analysis_op_init(&aop);
 		rz_analysis_op(core->analysis, &aop, addr, buf, sizeof(buf), RZ_ANALYSIS_OP_MASK_BASIC);
@@ -2681,20 +2623,6 @@ RZ_IPI RzCmdStatus rz_debug_info_handler(RzCore *core, int argc, const char **ar
 		if (stop != -1) {
 			rz_cons_printf("stopreason=%d\n", stop);
 		}
-		break;
-	case RZ_OUTPUT_MODE_RIZIN:
-		if (!rdi) {
-			break;
-		}
-		rz_cons_printf("f dbg.signal @ %d\n", core->dbg->reason.signum);
-		rz_cons_printf("f dbg.sigpid @ %d\n", core->dbg->reason.tid);
-		rz_cons_printf("f dbg.inbp @ %d\n", core->dbg->reason.bp_addr ? 1 : 0);
-		rz_cons_printf("f dbg.sigaddr @ 0x%" PFMT64x "\n", core->dbg->reason.addr);
-		rz_cons_printf("f dbg.baddr @ 0x%" PFMT64x "\n", rz_debug_get_baddr(core->dbg, NULL));
-		rz_cons_printf("f dbg.pid @ %d\n", rdi->pid);
-		rz_cons_printf("f dbg.tid @ %d\n", rdi->tid);
-		rz_cons_printf("f dbg.uid @ %d\n", rdi->uid);
-		rz_cons_printf("f dbg.gid @ %d\n", rdi->gid);
 		break;
 	case RZ_OUTPUT_MODE_JSON:
 		pj_o(pj);

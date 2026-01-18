@@ -281,33 +281,6 @@ int xnu_continue(RzDebug *dbg, int pid, int tid, int sig) {
 	return true;
 }
 
-char *xnu_reg_profile(RzDebug *dbg) {
-#if __POWERPC__
-#include "reg/darwin-ppc.h"
-#else
-	RzXnuDebug *ctx = dbg->plugin_data;
-	if (!ctx || !ctx->cpu) {
-		// not yet attached, arch still unknown
-		return NULL;
-	}
-#if __i386__ || __x86_64__
-	if (ctx->cpu == CPU_TYPE_X86_64) {
-#include "reg/darwin-x64.h"
-	} else {
-#include "reg/darwin-x86.h"
-	}
-#elif __APPLE__ && (__aarch64__ || __arm64__ || __arm__)
-	if (ctx->cpu == CPU_TYPE_ARM64) {
-#include "reg/darwin-arm64.h"
-	} else {
-#include "reg/darwin-arm.h"
-	}
-#else
-#error "Unsupported Apple architecture"
-#endif
-#endif
-}
-
 // rz_debug_select
 // using getcurthread has some drawbacks. You lose the ability to select
 // the thread you want to write or read from. but how that feature
@@ -825,7 +798,6 @@ static void xnu_collect_thread_state(thread_t port, void *tirp) {
 	struct thread_command *tc;
 	vm_offset_t header;
 	ut64 hoffset;
-	int i;
 
 	header = tir->header;
 	hoffset = tir->hoffset;
@@ -837,8 +809,8 @@ static void xnu_collect_thread_state(thread_t port, void *tirp) {
 	tc->cmdsize = sizeof(struct thread_command) + tir->tstate_size;
 	hoffset += sizeof(struct thread_command);
 
-	for (i = 0; i < coredump_nflavors; i++) {
-		eprintf("[DEBUG] %d/%d\n", i + 1, coredump_nflavors);
+	for (size_t i = 0; i < COREDUMP_FLAVORS_ARRAY_SIZE; i++) {
+		eprintf("[DEBUG] %zu/%d\n", i + 1, COREDUMP_FLAVORS_ARRAY_SIZE);
 		*(coredump_thread_state_flavor_t *)(header + hoffset) = flavors[i];
 		hoffset += sizeof(coredump_thread_state_flavor_t);
 		xnu_get_thread_status(port, flavors[i].flavor,
@@ -872,7 +844,7 @@ static uid_t uidFromPid(pid_t pid) {
 bool xnu_generate_corefile(RzDebug *dbg, RzBuffer *dest) {
 	rz_return_val_if_fail(dbg && dbg->plugin_data, false);
 	RzXnuDebug *ctx = dbg->plugin_data;
-	int error = 0, i;
+	int error = 0;
 	int tstate_size;
 	int segment_count;
 	int command_size;
@@ -904,7 +876,7 @@ bool xnu_generate_corefile(RzDebug *dbg, RzBuffer *dest) {
 	memcpy(thread_flavor_array, &flavors, sizeof(thread_flavor_array));
 	tstate_size = 0;
 
-	for (i = 0; i < coredump_nflavors; i++) {
+	for (size_t i = 0; i < COREDUMP_FLAVORS_ARRAY_SIZE; i++) {
 		tstate_size += sizeof(coredump_thread_state_flavor_t) +
 			(flavors[i].count * sizeof(int));
 	}

@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2009-2020 pancake <pancake@nopcode.org>
 // SPDX-License-Identifier: LGPL-3.0-only
 
+#include <rz_mark.h>
+#include <rz_util/rz_str.h>
 #include <rz_config.h>
 #include <rz_util/ht_sp.h>
 #include <rz_util/rz_regex.h>
@@ -139,14 +141,30 @@ RZ_API void rz_core_notify_error_str(RZ_NONNULL RzCore *core, RZ_NONNULL const c
 }
 
 /**
- * \brief  Delays printing of a warning until after command output
- *
- * \param  core    The RzCore to use
- * \param  warning The message to warn about (must be heap-allocated)
- */
-RZ_API void rz_core_warn_after_output(RZ_NONNULL RzCore *core, RZ_NONNULL const char *warning) {
-	rz_return_if_fail(core && warning);
-	rz_list_append(core->warnings_after, (char *)warning);
+ * \brief  Internal logging function used by preprocessor macros
+ * \param  core     The RzCore to use
+ * \param  funcname Contains the function name of the calling function
+ * \param  filename Contains the filename that funcname is defined in
+ * \param  lineno   The line number that this log call is being made from in filename
+ * \param  level    Logging level for output
+ * \param  fmtstr   A printf like string
+
+  This function is used by the RZ_LOG_*_AFTER preprocessor macro for logging.
+*/
+RZ_API void rz_core_log_after(RZ_NONNULL RzCore *core, const char *funcname, const char *filename,
+	ut32 lineno, RzLogLevel level, const char *fmtstr, ...) {
+	va_list args;
+	const char *msg;
+
+	rz_return_if_fail(core);
+	va_start(args, fmtstr);
+	rz_vlog(funcname, filename, lineno, level, "", &msg, fmtstr, args);
+	va_end(args);
+	if (level == RZ_LOGLVL_WARN) {
+		rz_list_append(core->warnings_after, (char *)msg);
+	} else {
+		RZ_LOG_ERROR("rz_core_log_after: Not implemented");
+	}
 }
 
 RZ_IPI void rz_core_print_warnings_after(RZ_NONNULL RzCore *core) {
@@ -378,17 +396,7 @@ static const char *getName(RzCore *core, ut64 addr) {
 }
 
 static char *getNameDelta(RzCore *core, ut64 addr) {
-	RzFlagItem *item = rz_flag_get_at(core->flags, addr, true);
-	if (item) {
-		if (item->offset != addr) {
-			const char *name = core->flags->realnames
-				? item->realname
-				: item->name;
-			return rz_str_newf("%s+%" PFMT64u, name, addr - item->offset);
-		}
-		return rz_str_dup(item->name);
-	}
-	return NULL;
+	return rz_core_addr_get_flag_offset(core->flags, addr);
 }
 
 static void archbits(RzCore *core, ut64 addr) {
@@ -939,10 +947,39 @@ RZ_API int rz_core_fgets(char *buf, int len, void *user) {
 	return rz_str_ncpy(buf, ptr, len - 1);
 }
 
+static void append_marks(RzStrBuf *sb, RzList /*<RzMarkItem *>*/ *list, ut64 addr, bool is_start) {
+	RzListIter *it;
+	RzMarkItem *bi;
+	bool first = (rz_strbuf_length(sb) == 0);
+
+	rz_list_foreach (list, it, bi) {
+		if ((is_start && addr == bi->from) || (!is_start && addr == bi->to)) {
+			if (!first)
+				rz_strbuf_append(sb, "  ; ");
+			rz_strbuf_appendf(sb, is_start ? "[s] %s [0x%" PFMT64x "-0x%" PFMT64x "]" : "[e] %s [0x%" PFMT64x "-0x%" PFMT64x "]",
+				bi->name, bi->from, bi->to);
+			first = false;
+		}
+	}
+}
+
 static const char *rz_core_print_offname(void *p, ut64 addr) {
 	RzCore *c = (RzCore *)p;
-	RzFlagItem *item = rz_flag_get_i(c->flags, addr);
-	return item ? item->name : NULL;
+	RzStrBuf *sb = rz_strbuf_new("");
+	RzList *all = rz_mark_get_all_off(c->marks, addr);
+
+	append_marks(sb, all, addr, true);
+	append_marks(sb, all, addr, false);
+
+	rz_list_free(all);
+
+	if (rz_strbuf_length(sb) == 0) {
+		RzFlagItem *item = rz_flag_get_i(c->flags, addr);
+		if (item)
+			rz_strbuf_set(sb, item->name);
+	}
+
+	return rz_strbuf_drain(sb);
 }
 
 static int rz_core_print_offsize(void *p, ut64 addr) {
@@ -1015,9 +1052,9 @@ static bool get_string(const ut8 *buf, int size, RzDetectedString **dstr, RzStrE
 	return *dstr;
 }
 
-RZ_API char *rz_core_analysis_hasrefs(RzCore *core, ut64 value, int mode) {
+RZ_API char *rz_core_analysis_hasrefs(RzCore *core, ut64 value, RzOutputMode mode) {
 	if (mode) {
-		PJ *pj = (mode == 'j') ? pj_new() : NULL;
+		PJ *pj = (mode == RZ_OUTPUT_MODE_JSON) ? pj_new() : NULL;
 		const int hex_depth = 1; // r_config_get_i (core->config, "hex.depth");
 		char *res = rz_core_analysis_hasrefs_to_depth(core, value, pj, hex_depth);
 		if (pj) {
@@ -1212,7 +1249,7 @@ RZ_API char *rz_core_analysis_hasrefs_to_depth(RzCore *core, ut64 value, PJ *pj,
 				ut8 buf[32];
 				rz_strbuf_appendf(s, "%sX%s ", c, cend);
 				/* instruction disassembly */
-				rz_io_read_at(core->io, value, buf, sizeof(buf));
+				rz_io_read_at_mapped(core->io, value, buf, sizeof(buf));
 				rz_asm_set_pc(core->rasm, value);
 				rz_asm_disassemble(core->rasm, &op, buf, sizeof(buf));
 				rz_strbuf_appendf(s, "'%s' ", rz_asm_op_get_asm(&op));
@@ -1232,7 +1269,7 @@ RZ_API char *rz_core_analysis_hasrefs_to_depth(RzCore *core, ut64 value, PJ *pj,
 				}
 			} else if (type & RZ_ANALYSIS_ADDR_TYPE_READ) {
 				ut8 buf[8];
-				if (rz_io_read_at(core->io, value, buf, sizeof(buf))) {
+				if (rz_io_read_at_mapped(core->io, value, buf, sizeof(buf))) {
 					ut64 n = rz_read_ble(buf, big_endian, bits);
 					rz_strbuf_appendf(s, "0x%" PFMT64x " ", n);
 				}
@@ -1248,7 +1285,7 @@ RZ_API char *rz_core_analysis_hasrefs_to_depth(RzCore *core, ut64 value, PJ *pj,
 		const char *c = rz_config_get_i(core->config, "scr.color") ? core->cons->context->pal.ai_ascii : "";
 		const char *cend = (c && *c) ? Color_RESET : "";
 		RzDetectedString *dstr = NULL;
-		if (rz_io_read_at(core->io, value, buf, sizeof(buf)) &&
+		if (rz_io_read_at_mapped(core->io, value, buf, sizeof(buf)) &&
 			get_string(buf, sizeof(buf), &dstr, encoding, big_endian)) {
 			if (pj) {
 				pj_ks(pj, "string", dstr->string);
@@ -1261,7 +1298,7 @@ RZ_API char *rz_core_analysis_hasrefs_to_depth(RzCore *core, ut64 value, PJ *pj,
 	if ((type & RZ_ANALYSIS_ADDR_TYPE_READ) && !(type & RZ_ANALYSIS_ADDR_TYPE_EXEC) && depth) {
 		// Try to telescope further, but only several levels deep.
 		ut8 buf[8];
-		if (rz_io_read_at(core->io, value, buf, sizeof(buf))) {
+		if (rz_io_read_at_mapped(core->io, value, buf, sizeof(buf))) {
 			ut64 n = rz_read_ble(buf, big_endian, bits);
 			if (n != value) {
 				if (pj) {
@@ -1343,7 +1380,7 @@ static bool exists_var(RzPrint *print, ut64 func_addr, char *str) {
 }
 
 static bool rz_core_analysis_read_at(struct rz_analysis_t *analysis, ut64 addr, ut8 *buf, int len) {
-	return rz_io_read_at(analysis->iob.io, addr, buf, len);
+	return rz_io_read_at_mapped(analysis->iob.io, addr, buf, len);
 }
 
 static void rz_core_break(RzCore *core) {
@@ -1368,7 +1405,7 @@ static const char *colorfor_cb(void *user, ut64 addr, bool verbose) {
 	return rz_core_analysis_optype_colorfor((RzCore *)user, addr, verbose);
 }
 
-static char *hasrefs_cb(void *user, ut64 addr, int mode) {
+static char *hasrefs_cb(void *user, ut64 addr, RzOutputMode mode) {
 	return rz_core_analysis_hasrefs((RzCore *)user, addr, mode);
 }
 
@@ -1641,8 +1678,13 @@ RZ_API bool rz_core_init(RzCore *core) {
 	core->rasm = rz_asm_new();
 	core->rasm->num = core->num;
 	core->rasm->core = core;
-	core->analysis = rz_analysis_new();
-	core->gadgets = rz_list_newf((RzListFree)rz_core_gadget_free);
+	// initialize path
+	core->sys_path = rz_path_new();
+	char *sdb_types_path = rz_path_system(core->sys_path, RZ_SDB_TYPES);
+	core->analysis = rz_analysis_new(sdb_types_path);
+	if (sdb_types_path) {
+		free(sdb_types_path);
+	}
 	core->analysis->ev = core->ev;
 	core->analysis->read_at = rz_core_analysis_read_at;
 	core->analysis->flag_get = rz_core_flag_get_by_spaces;
@@ -1670,6 +1712,7 @@ RZ_API bool rz_core_init(RzCore *core) {
 	core->io->ff = 1;
 	core->search = rz_search_new(RZ_SEARCH_KEYWORD);
 	core->flags = rz_flag_new();
+	core->marks = rz_mark_new();
 	core->graph = rz_agraph_new(rz_cons_canvas_new(1, 1));
 	core->graph->need_reload_nodes = false;
 	core->asmqjmps_size = RZ_CORE_ASMQJMPS_NUM;
@@ -1749,7 +1792,7 @@ RZ_API bool rz_core_init(RzCore *core) {
 	rz_config_set(core->config, "asm.arch", RZ_SYS_ARCH);
 	update_sdb(core);
 	{
-		char *a = rz_path_system(RZ_FLAGS);
+		char *a = rz_path_system(core->sys_path, RZ_FLAGS);
 		if (a) {
 			char *file = rz_file_path_join(a, "tags.rz");
 			(void)rz_core_run_script(core, file);
@@ -1804,7 +1847,6 @@ RZ_API void rz_core_fini(RzCore *c) {
 	RZ_FREE(c->stkcmd);
 	RZ_FREE(c->block);
 
-	RZ_FREE_CUSTOM(c->gadgets, rz_list_free);
 	RZ_FREE_CUSTOM(c->num, rz_num_free);
 	RZ_FREE(c->table_query);
 	RZ_FREE_CUSTOM(c->io, rz_io_free);
@@ -1841,6 +1883,8 @@ RZ_API void rz_core_fini(RzCore *c) {
 	RZ_FREE(c->curtheme);
 	RZ_FREE_CUSTOM(c->visual, rz_core_visual_free);
 	RZ_FREE_CUSTOM(c->warnings_after, rz_list_free);
+	RZ_FREE_CUSTOM(c->sys_path, rz_path_free);
+	RZ_FREE_CUSTOM(c->marks, rz_mark_free);
 }
 
 RZ_API void rz_core_free(RzCore *c) {
@@ -1898,13 +1942,10 @@ static bool prompt_add_offset(RzCore *core, RzStrBuf *sb, bool add_sep) {
 		rz_strbuf_append(sb, ":");
 	}
 	if (rz_config_get_b(core->config, "scr.prompt.flag")) {
-		const RzFlagItem *f = rz_flag_get_at(core->flags, core->offset, true);
-		if (f) {
-			if (f->offset < core->offset) {
-				rz_strbuf_appendf(sb, "%s + %" PFMT64u, f->name, core->offset - f->offset);
-			} else {
-				rz_strbuf_appendf(sb, "%s", f->name);
-			}
+		char *flag_desc = rz_core_addr_get_flag_offset_prompt(core->flags, core->offset);
+		if (flag_desc) {
+			rz_strbuf_append(sb, flag_desc);
+			free(flag_desc);
 			if (rz_config_get_b(core->config, "scr.prompt.flag.only")) {
 				return true;
 			}
@@ -1984,9 +2025,6 @@ RZ_API int rz_core_prompt(RzCore *r, int sync) {
 	}
 	free(r->cmdqueue);
 	r->cmdqueue = rz_str_dup(line);
-	if (r->scr_gadgets && *line && *line != 'q') {
-		rz_core_gadget_print(r);
-	}
 	r->num->value = r->rc;
 	return true;
 }
@@ -2030,7 +2068,7 @@ RZ_API char *rz_core_op_str(RzCore *core, ut64 addr) {
 	RzAsmOp op = { 0 };
 	ut8 buf[64];
 	rz_asm_set_pc(core->rasm, addr);
-	rz_io_read_at(core->io, addr, buf, sizeof(buf));
+	rz_io_read_at_mapped(core->io, addr, buf, sizeof(buf));
 	int ret = rz_asm_disassemble(core->rasm, &op, buf, sizeof(buf));
 	char *str = (ret > 0) ? rz_str_dup(rz_strbuf_get(&op.buf_asm)) : NULL;
 	rz_asm_op_fini(&op);
@@ -2040,7 +2078,7 @@ RZ_API char *rz_core_op_str(RzCore *core, ut64 addr) {
 RZ_API RzAnalysisOp *rz_core_op_analysis(RzCore *core, ut64 addr, RzAnalysisOpMask mask) {
 	ut8 buf[64];
 	RzAnalysisOp *op = rz_analysis_op_new();
-	rz_io_read_at(core->io, addr, buf, sizeof(buf));
+	rz_io_read_at_mapped(core->io, addr, buf, sizeof(buf));
 	rz_analysis_op(core->analysis, op, addr, buf, sizeof(buf), mask);
 	return op;
 }
@@ -2057,7 +2095,7 @@ RZ_API int rz_core_search_cb(RzCore *core, ut64 from, ut64 to, RzCoreSearchCallb
 		if (delta < len) {
 			len = (int)delta;
 		}
-		if (!rz_io_read_at(core->io, from, buf, len)) {
+		if (!rz_io_read_at_mapped(core->io, from, buf, len)) {
 			RZ_LOG_ERROR("core: cannot read at 0x%" PFMT64x "\n", from);
 			break;
 		}
@@ -2175,8 +2213,9 @@ RZ_API RzBuffer *rz_core_syscall(RzCore *core, const char *name, const char *arg
 		RZ_LOG_ERROR("architecture '%s' is not yet supported!\n", core->analysis->cur->arch);
 		return 0;
 	}
-
-	num = rz_syscall_get_num(core->analysis->syscall, name);
+	if (!rz_syscall_get_num(core->analysis->syscall, name, &num)) {
+		return 0;
+	}
 
 	// bits check
 	switch (core->rasm->bits) {
@@ -2218,8 +2257,13 @@ RZ_API RzBuffer *rz_core_syscall(RzCore *core, const char *name, const char *arg
 
 RZ_API RzTable *rz_core_table(RzCore *core) {
 	RzTable *table = rz_table_new();
-	if (table) {
-		table->cons = core->cons;
+	if (!table || !core->cons) {
+		return table;
+	}
+	if (core->cons->use_utf8_curvy) {
+		rz_table_set_char_mode(table, RZ_TABLE_CHAR_MODE_UTF8_CURVY);
+	} else if (core->cons->use_utf8) {
+		rz_table_set_char_mode(table, RZ_TABLE_CHAR_MODE_UTF8);
 	}
 	return table;
 }

@@ -9,6 +9,7 @@ Rizin uses both regression and unit tests.
  * unit/:        Unit tests (written in C, using minunit).
  * fuzz/:        Fuzzing helper scripts
  * bins/:        Sample binaries (fetched from the [external repository](https://github.com/rizinorg/rizin-testbins))
+ * bench/:       Benchmarks
 
 # Requirements
 
@@ -46,6 +47,17 @@ to build Rizin).
 You can run one specific testcase category (e.g. the whole `test_bin.c` file) using `meson test -C build bin`.
 If you are using `meson test`, you should consider using the `--print-errorlogs` flag.
 
+## Benchmarks
+
+In order to be able to run the benchmarks, the `-Denable_benchmarks=true` switch needs to be specified
+when setting up the build directory (e.g. `meson setup build -Denable_benchmarks=true`).
+
+Afterwards use `ninja -C build test --benchmark` (or `meson test -C build --benchmark`)
+to run the benchmarks from the top directory (replace `build` with the name of the directory
+you used to build Rizin).
+
+Running a specific set of benchmarks (e.g. `bitvector`) can be done with `ninja -C build test bitvector --benchmark`.
+
 # Failure Levels
 
 A test can have one of the following results:
@@ -78,6 +90,22 @@ a "ret" c3
 d "ret" c3
 a "nop" 90 # Assembly is correct
 dB "nopppp" 90 # Disassembly test is broken
+```
+
+#### Multiple instructions in a single test
+
+Some instructions change if they appear together with another instructions.
+To test two or more instructions in a single test
+the instructions' assembly text and IL representations can be concatinated with a simicolon.
+
+Example: Branch delay in Sparc:
+```
+dE "call g1;nop" 9fc0600001000000 0x40 (set o7 (bv 64 0x40));(seq nop (jmp (var g1)))
+```
+
+Example: ARM conditional blocks with `it`.
+```
+d "ite eq;moveq r0, 1" 0cbf0120 0x0 nop;(branch (var zf) (set r0 (bv 32 0x1)) nop)
 ```
 
 #### IL

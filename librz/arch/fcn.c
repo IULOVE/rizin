@@ -405,7 +405,7 @@ static bool fcn_takeover_block_recursive_followthrough_cb(RzAnalysisBlock *block
 	RzAnalysisFunction *our_fcn = ctx->fcn;
 	rz_analysis_block_ref(block);
 	while (!rz_list_empty(block->fcns)) {
-		RzAnalysisFunction *other_fcn = rz_list_first(block->fcns);
+		RzAnalysisFunction *other_fcn = rz_list_first_val(block->fcns);
 		if (other_fcn->addr == block->addr) {
 			return false;
 		}
@@ -540,6 +540,17 @@ static inline bool jump_leaves_mapped_mem(RzAnalysis *analysis, ut64 insn_addr, 
 	rz_return_val_if_fail(analysis, false);
 	RzIOMap *map = analysis->iob.map_get(analysis->iob.io, insn_addr);
 	return (jump_target < map->itv.addr || jump_target >= map->itv.addr + map->itv.size);
+}
+
+static bool is_unknown_call_from_plt(RzAnalysis *analysis, ut64 op_address) {
+	RzBinSection *s = analysis->binb.get_vsect_at(analysis->binb.bin, op_address);
+	if (!s) {
+		return false;
+	}
+	return RZ_STR_EQ(s->name, ".MIPS.stubs") ||
+		RZ_STR_EQ(s->name, ".plt.got") ||
+		RZ_STR_EQ(s->name, ".plt.sec") ||
+		RZ_STR_EQ(s->name, ".plt");
 }
 
 /**
@@ -1243,7 +1254,8 @@ static RzAnalysisBBEndCause run_basic_block_analysis(RzAnalysisTaskItem *item, R
 			// XXX: this is TYPE_MCALL or indirect-call
 			(void)rz_analysis_xrefs_set(analysis, op.addr, op.ptr, RZ_ANALYSIS_XREF_TYPE_CALL);
 
-			if (rz_analysis_noreturn_at(analysis, op.ptr)) {
+			if (is_unknown_call_from_plt(analysis, at) ||
+				rz_analysis_noreturn_at(analysis, op.ptr)) {
 				RzAnalysisFunction *f = rz_analysis_get_function_at(analysis, op.ptr);
 				if (f) {
 					f->is_noreturn = true;
@@ -1262,6 +1274,19 @@ static RzAnalysisBBEndCause run_basic_block_analysis(RzAnalysisTaskItem *item, R
 					f->is_noreturn = true;
 				}
 				gotoBeach(RZ_ANALYSIS_RET_END);
+			}
+
+			if (analysis->gnu_thumb1_case_uqi_addr && op.jump == analysis->gnu_thumb1_case_uqi_addr && analysis->opt.jmptbl) {
+				RzAnalysisJmpTableParams params = {
+					.jmp_address = op.addr,
+					.entry_size = 1,
+					.jmptbl_loc = op.addr + op.size,
+					.jmptbl_off = op.addr + op.size,
+					.sp = sp,
+					.tasks = tasks
+				};
+				ret = rz_analysis_walkthrough_arm_thumb1_case_uqi_table(analysis, fcn, bb, &params);
+				gotoBeach(RZ_ANALYSIS_RET_BRANCH);
 			}
 			break;
 		case RZ_ANALYSIS_OP_TYPE_UJMP:
@@ -1710,7 +1735,7 @@ RZ_DEPRECATE RZ_API RzAnalysisFunction *rz_analysis_get_fcn_in(RzAnalysis *analy
 				}
 			}
 		} else {
-			ret = rz_list_first(list);
+			ret = rz_list_first_val(list);
 		}
 	}
 	rz_list_free(list);
@@ -2012,6 +2037,33 @@ RZ_API bool rz_analysis_function_set_type_str(RzAnalysis *a, RZ_NONNULL RzAnalys
 		return false;
 	}
 	rz_analysis_function_set_type(a, f, result->callable);
+	return true;
+}
+
+/**
+ * \brief Sets the calling convention for the given function
+ *
+ * Sets the calling convention (\p cc) for the function \p fcn. The calling convention
+ * must exist in the analysis instance. If \p cc is NULL or empty, the calling convention
+ * is cleared (set to NULL).
+ *
+ * \param analysis RzAnalysis instance
+ * \param fcn Function to update
+ * \param cc Calling convention name, or NULL to clear
+ * \return true on success, false if the calling convention doesn't exist
+ */
+RZ_API bool rz_analysis_function_set_cc(RzAnalysis *analysis, RZ_NONNULL RzAnalysisFunction *fcn, RZ_NULLABLE const char *cc) {
+	rz_return_val_if_fail(analysis && fcn, false);
+
+	if (RZ_STR_ISEMPTY(cc)) {
+		fcn->cc = NULL;
+		return true;
+	}
+	if (!rz_analysis_cc_exist(analysis, cc)) {
+		RZ_LOG_ERROR("analysis: calling convention '%s' does not exist\n", cc);
+		return false;
+	}
+	fcn->cc = rz_str_constpool_get(&analysis->constpool, cc);
 	return true;
 }
 

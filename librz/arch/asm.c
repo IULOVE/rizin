@@ -7,6 +7,7 @@
 #include <rz_util/rz_strbuf.h>
 #include <rz_util/rz_regex.h>
 #include <rz_util/rz_assert.h>
+#include <rz_util/rz_path.h>
 #include <rz_list.h>
 #include <stdio.h>
 #include <rz_core.h>
@@ -283,8 +284,14 @@ RZ_API RzAsm *rz_asm_new(void) {
 	a->bits = RZ_SYS_BITS;
 	a->bitshift = 0;
 	a->syntax = RZ_ASM_SYNTAX_INTEL;
+	a->sdb_opcodes_path = rz_path_new();
+	if (!a->sdb_opcodes_path) {
+		free(a);
+		return NULL;
+	}
 	a->plugins = ht_sp_new(HT_STR_DUP, NULL, NULL);
 	if (!a->plugins) {
+		rz_path_free(a->sdb_opcodes_path);
 		free(a);
 		return NULL;
 	}
@@ -346,6 +353,7 @@ RZ_API void rz_asm_free(RzAsm *a) {
 	free(a->features);
 	sdb_free(a->pair);
 	ht_ss_free(a->flags);
+	rz_path_free(a->sdb_opcodes_path);
 	a->pair = NULL;
 	free(a);
 }
@@ -466,7 +474,11 @@ RZ_API bool rz_asm_use(RzAsm *a, RZ_NULLABLE const char *name) {
 		if (h->arch && h->name && !strcmp(h->name, name)) {
 			if (!a->cur || (a->cur && strcmp(a->cur->arch, h->arch))) {
 				plugin_fini(a);
-				char *opcodes_dir = rz_path_system(RZ_SDB_OPCODES);
+				char *opcodes_dir = rz_path_system(a->sdb_opcodes_path, RZ_SDB_OPCODES);
+				if (!opcodes_dir) {
+					rz_iterator_free(iter);
+					return false;
+				}
 				char *file = rz_str_newf("%s/%s.sdb", opcodes_dir, h->arch);
 				if (file) {
 					rz_asm_set_cpu(a, NULL);
@@ -923,7 +935,9 @@ RZ_API RzAsmCode *rz_asm_massemble(RzAsm *a, const char *assembly) {
 				*sp = 0;
 				aa = rz_str_dup(p);
 				*sp = osp;
-				num = rz_syscall_get_num(a->syscall, aa + 5);
+				if (!rz_syscall_get_num(a->syscall, aa + 5, &num)) {
+					goto fail;
+				}
 				snprintf(val, sizeof(val), "%d", num);
 				lbuf = rz_str_replace(lbuf, aa, val, 1);
 				free(aa);
@@ -1103,11 +1117,11 @@ RZ_API RzAsmCode *rz_asm_massemble(RzAsm *a, const char *assembly) {
 				} else if (!strncmp(ptr, ".fill ", 6)) {
 					ret = rz_asm_pseudo_fill(&op, ptr + 6);
 				} else if (!strncmp(ptr, ".kernel ", 8)) {
-					rz_syscall_setup(a->syscall, a->cur->arch, a->bits, asmcpu, ptr + 8);
+					rz_syscall_setup(a->syscall, a->sdb_opcodes_path, a->cur->arch, a->bits, asmcpu, ptr + 8);
 				} else if (!strncmp(ptr, ".cpu ", 5)) {
 					rz_asm_set_cpu(a, ptr + 5);
 				} else if (!strncmp(ptr, ".os ", 4)) {
-					rz_syscall_setup(a->syscall, a->cur->arch, a->bits, asmcpu, ptr + 4);
+					rz_syscall_setup(a->syscall, a->sdb_opcodes_path, a->cur->arch, a->bits, asmcpu, ptr + 4);
 				} else if (!strncmp(ptr, ".hex ", 5)) {
 					ret = rz_asm_op_set_hex(&op, ptr + 5);
 				} else if ((!strncmp(ptr, ".int16 ", 7)) || !strncmp(ptr, ".short ", 7)) {
@@ -1332,6 +1346,7 @@ RZ_API RzAsmCode *rz_asm_rasm_assemble(RzAsm *a, const char *buf, bool use_spp) 
 		spp_eval(lbuf, &out);
 		free(lbuf);
 		lbuf = rz_str_dup(rz_strbuf_get(out.cout));
+		rz_strbuf_free(out.cout);
 	}
 	acode = rz_asm_massemble(a, lbuf);
 	free(lbuf);
@@ -1371,6 +1386,7 @@ RZ_API RZ_OWN RzAsmTokenString *rz_asm_token_string_clone(RZ_OWN RZ_NONNULL RzAs
 
 	RzAsmTokenString *newt = RZ_NEW0(RzAsmTokenString);
 	if (!newt) {
+		rz_asm_token_string_free(toks);
 		return NULL;
 	}
 	newt->tokens = rz_pvector_clonef(toks->tokens, (RzPVectorItemCpyFunc)clone_asm_token);
@@ -1543,6 +1559,7 @@ static bool check_token_coverage(RzAsmTokenString *toks) {
 			RZ_LOG_WARN("i = %" PFMT32d ", Part of asm string is not covered by a token."
 				    " Empty range between token[%s] %" PFMT32d ":%" PFMT32d " and token[%s] %" PFMT32d ":%" PFMT32d "\n",
 				i, token_str(prev), pi, pj, token_str(cur), ci, cj);
+			RZ_LOG_WARN("This can happen if two token patterns match the same characters and overlap.\n");
 			error = true;
 		}
 		i = cur->start + cur->len;

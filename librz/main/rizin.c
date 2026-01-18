@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2009-2020 pancake <pancake@nopcode.org>
 // SPDX-License-Identifier: LGPL-3.0-only
 
-#define USE_THREADS       1
-#define ALLOW_THREADED    0
 #define UNCOLORIZE_NONTTY 0
 
 #include <rz_core.h>
@@ -86,8 +84,8 @@ static int rz_main_version_verify(int show) {
 	return ret;
 }
 
-static int main_help(int line) {
-
+static int main_help(RZ_BORROW RZ_NONNULL RzCore *core, int line) {
+	rz_return_val_if_fail(core, 1);
 	if (line < 2) {
 		printf("%s%s", Color_CYAN, "Usage: ");
 		printf(Color_RESET "rizin [-ACdfLMnNqStuvwzX] [-P patch] [-p prj] [-a arch] [-b bits] [-i file]\n"
@@ -97,44 +95,41 @@ static int main_help(int line) {
 		const char *options[] = {
 			// clang-format off
 			"--",          "",          "Run rizin without opening any file",
-			"=",           "",          "Same as 'rizin malloc://512",
+			"=",           "",          "Same as 'rizin malloc://512'",
 			"- ",          "",          "Read file from stdin",
 			"-=",          "",          "Perform R=! command to run all commands remotely",
 			"-0",          "",          "Print \\x00 after init and every command",
 			"-1",          "",          "Redirect stderr to stdout",
 			"-2",          "",          "Close stderr file descriptor (silent warning messages)",
-			"-a",          "[arch]",    "Set asm.arch",
+			"-a",          "arch",      "Set asm.arch",
 			"-A",          "",          "Run 'aaa' command to analyze all referenced code",
-			"-b",          "[bits]",    "Set asm.bits",
-			"-B",          "[baddr]",   "Set base address for PIE binaries",
-			"-c 'cmd..'",  "",          "Execute rizin command",
+			"-b",          "bits",      "Set asm.bits",
+			"-B",          "baddr",     "Set base address for PIE binaries",
+			"-c",          "'cmd..'",   "Execute rizin command",
 			"-C",          "",          "File is host:port (alias for -cR+http://%%s/cmd/)",
-			"-d",          "",          "Debug the executable 'file' or running process 'pid",
-			"-D",          "[backend]", "Enable debug mode (e cfg.debug=true)",
-			"-e k=v",      "",          "Evaluate config var",
+			"-d",          "",          "Debug the executable 'file' or running process 'pid'",
+			"-D",          "backend",   "Enable debug mode (e cfg.debug=true)",
+			"-e",          "k=v",       "Evaluate config var",
 			"-f",          "",          "Block size = file size",
-			"-F",          "[binplug]", "Force to use that rbin plugin",
+			"-F",          "binplug",   "Force to use that rbin plugin",
 			"-h, -hh",     "",          "Show help message, -hh for long",
-			"-H",          "([var])",   "Display variable",
-			"-i",          "[file]",    "Run script file",
-			"-I",          "[file]",    "Run script file before the file is opened",
-			"-k",          "[OS/kern]", "Set asm.os (linux, macos, w32, netbsd, ...)",
-			"-l",          "[lib]",     "Load plugin file",
+			"-H",          "[var]",     "Display variable",
+			"-i",          "file",      "Run script file",
+			"-I",          "file",      "Run script file before the file is opened",
+			"-k",          "OS/kern",   "Set asm.os (linux, macos, w32, netbsd, ...)",
+			"-l",          "lib",       "Load plugin file",
 			"-L",          "",          "List supported IO plugins",
-			"-m",          "[addr]",    "Map file at given address (loadaddr)",
+			"-m",          "addr",      "Map file at given address (loadaddr)",
 			"-M",          "",          "Do not demangle symbol names",
 			"-n, -nn",     "",          "Do not load RzBin info (-nn only load bin structures)",
 			"-N",          "",          "Do not load user settings and scripts",
 			"-NN",         "",          "Do not load any script or plugin",
 			"-q",          "",          "Quiet mode (no prompt) and quit after -i and -c",
 			"-qq",         "",          "Quiet mode (no prompt) and force quit",
-			"-p",          "[p.rzdb]",  "Load project file",
-			"-r",          "[rz-run]",  "Specify rz-run profile to load (same as -e dbg.profile=X)",
-			"-R",          "[rule]",    "Specify custom rz-run directive",
-			"-s",          "[addr]",    "Initial seek",
-		#if USE_THREADS && ALLOW_THREADED
-			"-t",          "",          "load rz-bin info in thread",
-		#endif
+			"-p",          "p.rzdb",    "Load project file",
+			"-r",          "rz-run",    "Specify rz-run profile to load (same as -e dbg.profile=X)",
+			"-R",          "rule",      "Specify custom rz-run directive",
+			"-s",          "addr",      "Initial seek",
 			"-T",          "",          "Do not compute file hashes",
 			"-u",          "",          "Set bin.filter=false to get raw sym/sec/cls names",
 			"-v, -V",      "",          "Show rizin version (-V show lib versions)",
@@ -144,38 +139,25 @@ static int main_help(int line) {
 			"-z, -zz",     "",          "Do not load strings or load them even in raw",
 			// clang-format on
 		};
-		size_t maxOptionAndArgLength = 0;
-		for (int i = 0; i < sizeof(options) / sizeof(options[0]); i += 3) {
-			size_t optionLength = strlen(options[i]);
-			size_t argLength = strlen(options[i + 1]);
-			size_t totalLength = optionLength + argLength;
-			if (totalLength > maxOptionAndArgLength) {
-				maxOptionAndArgLength = totalLength;
-			}
-		}
-		for (int i = 0; i < sizeof(options) / sizeof(options[0]); i += 3) {
-			if (i + 1 < sizeof(options) / sizeof(options[0])) {
-				rz_print_colored_help_option(options[i], options[i + 1], options[i + 2], maxOptionAndArgLength);
-			}
-		}
+		rz_print_colored_help(options, RZ_ARRAY_SIZE(options), false);
 	}
 	if (line == 2) {
 		char *datahome = rz_path_home_prefix(RZ_DATADIR);
-		char *incdir = rz_path_incdir();
-		char *libdir = rz_path_libdir();
+		char *incdir = rz_path_incdir(core->sys_path);
+		char *libdir = rz_path_libdir(core->sys_path);
 		char *home_rc = rz_path_home_rc();
 		char *home_config_rc = rz_path_home_config_rc();
 		char *home_config_rcdir = rz_path_home_config_rcdir();
-		char *system_rc = rz_path_system_rc();
+		char *system_rc = rz_path_system_rc(core->sys_path);
 		char *binrc_dir = rz_path_home_prefix(RZ_BINRC);
 		char *binrc = rz_file_path_join(binrc_dir, "bin-<format>");
-		char *system_magic = rz_path_system(RZ_SDB_MAGIC);
+		char *system_magic = rz_path_system(core->sys_path, RZ_SDB_MAGIC);
 		char *home_plugins = rz_path_home_prefix(RZ_PLUGINS);
-		char *system_plugins = rz_path_system(RZ_PLUGINS);
+		char *system_plugins = rz_path_system(core->sys_path, RZ_PLUGINS);
 		char *extra_plugins = rz_path_extra(RZ_PLUGINS);
-		char *system_sigdb = rz_path_system(RZ_SIGDB);
+		char *system_sigdb = rz_path_system(core->sys_path, RZ_SIGDB);
 		char *extra_sigdb = rz_path_extra(RZ_SIGDB);
-		char *dirPrefix = rz_path_prefix(NULL);
+		const char *dirPrefix = rz_path_prefix(core->sys_path);
 		char *extra_prefix = rz_path_extra(NULL);
 		// clang-format off
 		printf(
@@ -250,27 +232,27 @@ static int main_help(int line) {
 		free(extra_plugins);
 		free(system_sigdb);
 		free(extra_sigdb);
-		free(dirPrefix);
 		free(extra_prefix);
 	}
 	return 0;
 }
 
-static int main_print_var(const char *var_name) {
+static int main_print_var(RZ_BORROW RZ_NONNULL RzCore *core, const char *var_name) {
+	rz_return_val_if_fail(core, 1);
 	int i = 0;
-	char *prefix = rz_path_prefix(NULL);
+	const char *prefix = rz_path_prefix(core->sys_path);
 	char *extra_prefix = rz_path_extra(NULL);
-	char *incdir = rz_path_incdir();
-	char *libdir = rz_path_libdir();
+	char *incdir = rz_path_incdir(core->sys_path);
+	char *libdir = rz_path_libdir(core->sys_path);
 	char *confighome = rz_path_home_config();
 	char *datahome = rz_path_home_prefix(RZ_DATADIR);
 	char *cachehome = rz_path_home_cache();
 	char *homeplugins = rz_path_home_prefix(RZ_PLUGINS);
-	char *sigdbdir = rz_path_system(RZ_SIGDB);
+	char *sigdbdir = rz_path_system(core->sys_path, RZ_SIGDB);
 	char *extrasigdbdir = rz_path_extra(RZ_SIGDB);
-	char *plugins = rz_path_system(RZ_PLUGINS);
+	char *plugins = rz_path_system(core->sys_path, RZ_PLUGINS);
 	char *extraplugins = rz_path_extra(RZ_PLUGINS);
-	char *magicpath = rz_path_system(RZ_SDB_MAGIC);
+	char *magicpath = rz_path_system(core->sys_path, RZ_SDB_MAGIC);
 	const char *is_portable = RZ_IS_PORTABLE ? "1" : "0";
 	struct rizin_var_t {
 		const char *name;
@@ -324,7 +306,6 @@ static int main_print_var(const char *var_name) {
 	free(plugins);
 	free(magicpath);
 	free(extra_prefix);
-	free(prefix);
 	return 0;
 }
 
@@ -484,20 +465,6 @@ RZ_API int rz_main_rizin(int argc, const char **argv) {
 	char **env = rz_sys_get_environ();
 	char *envprofile = rz_run_get_environ_profile(env);
 
-	if (rz_sys_getenv_asbool("RZ_DEBUG")) {
-		char *sysdbg = rz_sys_getenv("RZ_DEBUG_TOOL");
-		char *fmt = (sysdbg && *sysdbg)
-			? rz_str_newf("%s %%d", sysdbg)
-#if __APPLE__
-			: rz_str_newf("lldb -p %%d");
-#else
-			: rz_str_newf("gdb --pid %%d");
-#endif
-		rz_sys_crash_handler(fmt);
-		free(fmt);
-		free(sysdbg);
-	}
-
 	r = rz_core_new();
 	if (!r) {
 		RZ_LOG_ERROR("Cannot initialize RzCore\n");
@@ -525,7 +492,7 @@ RZ_API int rz_main_rizin(int argc, const char **argv) {
 
 	// -H option without argument
 	if (argc == 2 && !strcmp(argv[1], "-H")) {
-		main_print_var(NULL);
+		main_print_var(r, NULL);
 		LISTS_FREE();
 		return 0;
 	}
@@ -600,7 +567,7 @@ RZ_API int rz_main_rizin(int argc, const char **argv) {
 			free(debugbackend);
 			debugbackend = rz_str_dup(opt.arg);
 			RzCmdStateOutput state = { 0 };
-			rz_cmd_state_output_init(&state, RZ_OUTPUT_MODE_QUIET);
+			rz_cmd_state_output_init(&state, RZ_OUTPUT_MODE_QUIET, r);
 			if (!strcmp(opt.arg, "?")) {
 				rz_core_debug_plugins_print(r, &state);
 				rz_cmd_state_output_print(&state);
@@ -629,7 +596,7 @@ RZ_API int rz_main_rizin(int argc, const char **argv) {
 			help++;
 			break;
 		case 'H':
-			main_print_var(opt.arg);
+			main_print_var(r, opt.arg);
 			LISTS_FREE();
 			return 0;
 		case 'i':
@@ -708,15 +675,6 @@ RZ_API int rz_main_rizin(int argc, const char **argv) {
 		case 's':
 			s_seek = opt.arg;
 			break;
-#if USE_THREADS
-		case 't':
-#if ALLOW_THREADED
-			threaded = true;
-#else
-			eprintf("WARNING: -t is temporarily disabled!\n");
-#endif
-			break;
-#endif
 		case 'T':
 			compute_hashes = false;
 			break;
@@ -732,7 +690,7 @@ RZ_API int rz_main_rizin(int argc, const char **argv) {
 				LISTS_FREE();
 				RZ_FREE(debugbackend);
 				free(customRarunProfile);
-				return rz_main_version_print("rizin");
+				return rz_main_version_print(r->sys_path, "rizin");
 			}
 		case 'V':
 			return rz_main_version_verify(1);
@@ -823,7 +781,7 @@ RZ_API int rz_main_rizin(int argc, const char **argv) {
 		}
 		run_commands(r, NULL, prefiles, false, do_analysis);
 		run_commands(r, cmds, files, quiet, do_analysis);
-		rz_cmd_state_output_init(&state, RZ_OUTPUT_MODE_STANDARD);
+		rz_cmd_state_output_init(&state, RZ_OUTPUT_MODE_STANDARD, r);
 		rz_core_io_plugins_print(r->io, &state);
 		rz_cmd_state_output_print(&state);
 		rz_cmd_state_output_fini(&state);
@@ -838,7 +796,7 @@ RZ_API int rz_main_rizin(int argc, const char **argv) {
 		LISTS_FREE();
 		free(pfile);
 		RZ_FREE(debugbackend);
-		return main_help(help > 1 ? 2 : 0);
+		return main_help(r, help > 1 ? 2 : 0);
 	}
 	if (customRarunProfile) {
 		char *tfn = rz_file_temp(".rz-run");
@@ -989,6 +947,15 @@ RZ_API int rz_main_rizin(int argc, const char **argv) {
 			rz_core_block_read(r);
 			free(buf);
 			free(path);
+			if (asmarch) {
+				rz_config_set(r->config, "asm.arch", asmarch);
+			}
+			if (asmbits) {
+				rz_config_set(r->config, "asm.bits", asmbits);
+			}
+			if (asmos) {
+				rz_config_set(r->config, "asm.os", asmos);
+			}
 			// TODO: load rbin thing
 		} else {
 			RZ_LOG_ERROR("Cannot slurp from stdin\n");
@@ -1384,7 +1351,7 @@ RZ_API int rz_main_rizin(int argc, const char **argv) {
 		}
 	}
 	{
-		char *global_rc = rz_path_system_rc();
+		char *global_rc = rz_path_system_rc(r->sys_path);
 		if (rz_file_exists(global_rc)) {
 			(void)rz_core_run_script(r, global_rc);
 		}

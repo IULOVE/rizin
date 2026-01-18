@@ -25,14 +25,11 @@
 
 #define LOAD_BSS_MALLOC 0
 
-#define IS_MODE_SET(mode)       ((mode)&RZ_MODE_SET)
-#define IS_MODE_SIMPLE(mode)    ((mode)&RZ_MODE_SIMPLE)
-#define IS_MODE_SIMPLEST(mode)  ((mode)&RZ_MODE_SIMPLEST)
-#define IS_MODE_JSON(mode)      ((mode)&RZ_MODE_JSON)
-#define IS_MODE_RZCMD(mode)     ((mode)&RZ_MODE_RIZINCMD)
-#define IS_MODE_EQUAL(mode)     ((mode)&RZ_MODE_EQUAL)
-#define IS_MODE_NORMAL(mode)    (!(mode))
-#define IS_MODE_CLASSDUMP(mode) ((mode)&RZ_MODE_CLASSDUMP)
+#define IS_MODE_SET(mode)      ((mode) & RZ_MODE_SET)
+#define IS_MODE_SIMPLE(mode)   ((mode) & RZ_MODE_SIMPLE)
+#define IS_MODE_SIMPLEST(mode) ((mode) & RZ_MODE_SIMPLEST)
+#define IS_MODE_JSON(mode)     ((mode) & RZ_MODE_JSON)
+#define IS_MODE_NORMAL(mode)   (!(mode))
 
 // dup from cmd_info
 #define PAIR_WIDTH "9"
@@ -44,8 +41,7 @@
 static RZ_NULLABLE RZ_BORROW const RzPVector /*<RzBinString *>*/ *core_bin_strings(RzCore *r, RzBinFile *file);
 
 static void table_add_row_bool(RzTable *t, const char *key, bool val) {
-	RzTableColumnType *typeString = rz_table_type("bool");
-	const char *b = val || typeString ? rz_str_bool(val) : "";
+	const char *b = rz_str_bool(val);
 	rz_table_add_rowf(t, "ss", key, b);
 }
 
@@ -92,9 +88,7 @@ RZ_API void rz_core_bin_export_info(RzCore *core, int mode) {
 	if (!db) {
 		return;
 	}
-	if (IS_MODE_RZCMD(mode)) {
-		rz_cons_printf("fs format\n");
-	} else if (IS_MODE_SET(mode)) {
+	if (IS_MODE_SET(mode)) {
 		rz_flag_space_push(core->flags, "format");
 	}
 	// iterate over all keys
@@ -108,9 +102,7 @@ RZ_API void rz_core_bin_export_info(RzCore *core, int mode) {
 		if ((flagname = strstr(dup, ".offset"))) {
 			*flagname = 0;
 			flagname = dup;
-			if (IS_MODE_RZCMD(mode)) {
-				rz_cons_printf("f %s @ %s\n", flagname, v);
-			} else if (IS_MODE_SET(mode)) {
+			if (IS_MODE_SET(mode)) {
 				ut64 nv = rz_num_math(core->num, v);
 				rz_flag_set(core->flags, flagname, nv, 0);
 			}
@@ -118,9 +110,7 @@ RZ_API void rz_core_bin_export_info(RzCore *core, int mode) {
 			offset = rz_str_dup(v);
 		}
 		if (strstr(dup, ".cparse")) {
-			if (IS_MODE_RZCMD(mode)) {
-				rz_cons_printf("td \"%s\"\n", v);
-			} else if (IS_MODE_SET(mode)) {
+			if (IS_MODE_SET(mode)) {
 				char *code = rz_str_newf("%s;", v);
 				char *error_msg = NULL;
 				RzTypeDB *typedb = core->analysis->typedb;
@@ -146,9 +136,7 @@ RZ_API void rz_core_bin_export_info(RzCore *core, int mode) {
 				offset = rz_str_dup("0");
 			}
 			flagname = dup;
-			if (IS_MODE_RZCMD(mode)) {
-				rz_cons_printf("pf.%s %s\n", flagname, v);
-			} else if (IS_MODE_SET(mode)) {
+			if (IS_MODE_SET(mode)) {
 				rz_type_db_format_set(core->analysis->typedb, flagname, v);
 			}
 		}
@@ -169,23 +157,19 @@ RZ_API void rz_core_bin_export_info(RzCore *core, int mode) {
 			char *offset_key = rz_str_newf("%s.offset", flagname);
 			const char *off = sdb_const_get(db, offset_key);
 			free(offset_key);
-			if (off) {
-				if (IS_MODE_RZCMD(mode)) {
-					rz_cons_printf("Cf %d %s @ %s\n", fmtsize, v, off);
-				} else if (IS_MODE_SET(mode)) {
-					ut64 addr = rz_num_get(NULL, off);
-					ut8 *buf = malloc(fmtsize);
-					if (buf) {
-						rz_io_read_at(core->io, addr, buf, fmtsize);
-						char *format = rz_type_format_data(core->analysis->typedb, core->print, addr, buf,
-							fmtsize, v, 0, NULL, NULL);
-						free(buf);
-						if (!format) {
-							RZ_LOG_WARN("core: cannot register invalid format (%s)\n", v);
-						} else {
-							rz_cons_print(format);
-							free(format);
-						}
+			if (off && IS_MODE_SET(mode)) {
+				ut64 addr = rz_num_get(NULL, off);
+				ut8 *buf = malloc(fmtsize);
+				if (buf) {
+					rz_io_read_at_mapped(core->io, addr, buf, fmtsize);
+					char *format = rz_type_format_data(core->analysis->typedb, core->print, addr, buf,
+						fmtsize, v, 0, NULL, NULL);
+					free(buf);
+					if (!format) {
+						RZ_LOG_WARN("core: cannot register invalid format (%s)\n", v);
+					} else {
+						rz_cons_print(format);
+						free(format);
 					}
 				}
 			}
@@ -193,9 +177,7 @@ RZ_API void rz_core_bin_export_info(RzCore *core, int mode) {
 		if ((flagname = strstr(dup, ".size"))) {
 			*flagname = 0;
 			flagname = dup;
-			if (IS_MODE_RZCMD(mode)) {
-				rz_cons_printf("fL %s %s\n", flagname, v);
-			} else if (IS_MODE_SET(mode)) {
+			if (IS_MODE_SET(mode)) {
 				RzFlagItem *fi = rz_flag_get(core->flags, flagname);
 				if (fi) {
 					fi->size = rz_num_math(core->num, v);
@@ -303,6 +285,9 @@ RZ_API bool rz_core_bin_apply_all_info(RzCore *r, RzBinFile *binfile) {
 	r->dbg->bp->baddr = baseaddr;
 	rz_config_set(r->config, "asm.arch", arch);
 	rz_config_set_i(r->config, "asm.bits", bits);
+	if (info->cpu) {
+		rz_config_set(r->config, "asm.cpu", info->cpu);
+	}
 	rz_config_set(r->config, "analysis.arch", arch);
 	if (RZ_STR_ISNOTEMPTY(info->cpu)) {
 		rz_config_set(r->config, "analysis.cpu", info->cpu);
@@ -333,9 +318,9 @@ static bool add_footer(RzCmdStateOutput *main_state, RzCmdStateOutput *state) {
 	return true;
 }
 
-static RzCmdStateOutput *add_header(RzCmdStateOutput *main_state, RzOutputMode default_mode, const char *header) {
+static RzCmdStateOutput *add_header(RzCmdStateOutput *main_state, RzOutputMode default_mode, const char *header, RzCore *core) {
 	RzCmdStateOutput *state = RZ_NEW(RzCmdStateOutput);
-	rz_cmd_state_output_init(state, main_state->mode == RZ_OUTPUT_MODE_STANDARD ? default_mode : main_state->mode);
+	rz_cmd_state_output_init(state, main_state->mode == RZ_OUTPUT_MODE_STANDARD ? default_mode : main_state->mode, core);
 	if (state->mode == RZ_OUTPUT_MODE_TABLE || state->mode == RZ_OUTPUT_MODE_STANDARD) {
 		rz_cons_printf("[%c%s]\n", toupper(header[0]), header + 1);
 	} else if (state->mode == RZ_OUTPUT_MODE_JSON || state->mode == RZ_OUTPUT_MODE_LONG_JSON) {
@@ -368,7 +353,7 @@ RZ_API bool rz_core_bin_print(RzCore *core, RZ_NONNULL RzBinFile *bf, ut32 mask,
 
 #define wrap_mode(header, default_mode, method) \
 	do { \
-		RzCmdStateOutput *st = add_header(state, default_mode, header); \
+		RzCmdStateOutput *st = add_header(state, default_mode, header, core); \
 		res &= (method); \
 		add_footer(state, st); \
 	} while (0)
@@ -395,7 +380,7 @@ RZ_API bool rz_core_bin_print(RzCore *core, RZ_NONNULL RzBinFile *bf, ut32 mask,
 		}
 	}
 	if (mask & RZ_CORE_BIN_ACC_CLASSES) {
-		if (state->mode & (RZ_OUTPUT_MODE_STANDARD | RZ_OUTPUT_MODE_TABLE | RZ_OUTPUT_MODE_JSON | RZ_OUTPUT_MODE_QUIET | RZ_OUTPUT_MODE_QUIETEST | RZ_OUTPUT_MODE_RIZIN)) {
+		if (state->mode & (RZ_OUTPUT_MODE_STANDARD | RZ_OUTPUT_MODE_TABLE | RZ_OUTPUT_MODE_JSON | RZ_OUTPUT_MODE_QUIET | RZ_OUTPUT_MODE_QUIETEST)) {
 			wrap_mode("classes", RZ_OUTPUT_MODE_TABLE, rz_core_bin_classes_print(core, bf, st));
 		}
 	}
@@ -455,13 +440,13 @@ RZ_API bool rz_core_bin_print(RzCore *core, RZ_NONNULL RzBinFile *bf, ut32 mask,
 		}
 	}
 	if (mask & RZ_CORE_BIN_ACC_SIZE) {
-		if (state->mode & (RZ_OUTPUT_MODE_STANDARD | RZ_OUTPUT_MODE_JSON | RZ_OUTPUT_MODE_RIZIN)) {
+		if (state->mode & (RZ_OUTPUT_MODE_STANDARD | RZ_OUTPUT_MODE_JSON)) {
 			wrap_mode("size", RZ_OUTPUT_MODE_STANDARD, rz_core_bin_size_print(core, bf, st));
 		}
 	}
 	if (mask & RZ_CORE_BIN_ACC_PDB) {
-		if (state->mode & (RZ_OUTPUT_MODE_STANDARD | RZ_OUTPUT_MODE_JSON | RZ_OUTPUT_MODE_RIZIN)) {
-			RzCmdStateOutput *st = add_header(state, RZ_OUTPUT_MODE_STANDARD, "pdb");
+		if (state->mode & (RZ_OUTPUT_MODE_STANDARD | RZ_OUTPUT_MODE_JSON)) {
+			RzCmdStateOutput *st = add_header(state, RZ_OUTPUT_MODE_STANDARD, "pdb", core);
 			RzPdb *pdb = rz_core_pdb_load_info(core, core->bin->file);
 			if (!pdb) {
 				rz_cmd_state_output_free(st);
@@ -488,8 +473,8 @@ RZ_API bool rz_core_bin_print(RzCore *core, RZ_NONNULL RzBinFile *bf, ut32 mask,
 		}
 	}
 	if (mask & RZ_CORE_BIN_ACC_TRYCATCH) {
-		if (state->mode & RZ_OUTPUT_MODE_RIZIN) {
-			wrap_mode("trycatch", RZ_OUTPUT_MODE_RIZIN, rz_core_bin_trycatch_print(core, bf, st));
+		if (state->mode & (RZ_OUTPUT_MODE_TABLE | RZ_OUTPUT_MODE_JSON)) {
+			wrap_mode("trycatch", RZ_OUTPUT_MODE_TABLE, rz_core_bin_trycatch_print(core, bf, st));
 		}
 	}
 	if (mask & RZ_CORE_BIN_ACC_SECTIONS_MAPPING) {
@@ -605,7 +590,10 @@ RZ_API bool rz_core_bin_apply_config(RzCore *r, RzBinFile *binfile) {
 	if (info->default_cc && rz_analysis_cc_exist(r->analysis, info->default_cc)) {
 		rz_config_set(r->config, "analysis.cc", info->default_cc);
 	}
-	char *types_dir = rz_path_system(RZ_SDB_TYPES);
+	char *types_dir = rz_path_system(r->sys_path, RZ_SDB_TYPES);
+	if (!types_dir) {
+		return false;
+	}
 	char *spath = rz_file_path_join(types_dir, "spec.sdb");
 	free(types_dir);
 	if (spath && rz_file_exists(spath)) {
@@ -699,7 +687,10 @@ RZ_API bool rz_core_bin_apply_dwarf(RzCore *core, RzBinFile *binfile) {
 	}
 
 	rz_type_db_purge(core->analysis->typedb);
-	char *types_dir = rz_path_system(RZ_SDB_TYPES);
+	char *types_dir = rz_path_system(core->sys_path, RZ_SDB_TYPES);
+	if (!types_dir) {
+		return false;
+	}
 	rz_type_db_reload(core->analysis->typedb, types_dir);
 	free(types_dir);
 
@@ -1208,8 +1199,11 @@ static void set_bin_relocs(RzCore *r, RzBinObject *o, RzBinReloc *reloc, bool va
 				if (rz_file_exists(filename)) {
 					*db = sdb_new(NULL, filename, 0);
 				} else {
-					char *formats_dir = rz_path_system(RZ_SDB_FORMAT);
 					free(filename);
+					char *formats_dir = rz_path_system(r->sys_path, RZ_SDB_FORMAT);
+					if (!formats_dir) {
+						return;
+					}
 					filename = rz_str_newf(RZ_JOIN_3_PATHS("%s", "dll", "%s.sdb"), formats_dir, module);
 					free(formats_dir);
 					if (rz_file_exists(filename)) {
@@ -1723,7 +1717,8 @@ RZ_API bool rz_core_bin_set_cur(RZ_NONNULL RzCore *core, RZ_NULLABLE RzBinFile *
 			return false;
 		}
 	}
-	rz_bin_file_set_cur_binfile(core->bin, binfile);
+	rz_bin_file_set_obj(binfile, binfile->o);
+	rz_bin_set_cur_binfile(core->bin, binfile);
 	return true;
 }
 
@@ -2686,8 +2681,46 @@ RZ_API bool rz_core_bin_segments_print(RZ_NONNULL RzCore *core, RZ_NONNULL RzBin
 	return true;
 }
 
-static bool strings_print(RzCore *core, RzCmdStateOutput *state, const RzPVector /*<RzBinString *>*/ *vec) {
-	bool b64str = rz_config_get_i(core->config, "bin.b64str");
+/**
+ * \brief Collect cross-references and flags for strings_print
+ *
+ * \param core Pointer to RzCore
+ * \param paddr Physical address
+ * \param xref_address_str Output parameter for cross-reference address string
+ * \param flag_name_str Output parameter for flag name string
+ */
+static void collect_string_xrefs_and_flags(RzCore *core, ut64 paddr, char **xref_address_str, char **flag_name_str) {
+	// search xrefs to string
+	RzList *xrefs = rz_analysis_xrefs_get_to(core->analysis, paddr);
+	RzAnalysisXRef *xref;
+	RzListIter *xrefIter;
+	RzStrBuf *xref_addresses = rz_strbuf_new("");
+	rz_list_foreach (xrefs, xrefIter, xref) {
+		if (rz_strbuf_length(xref_addresses) > 0) {
+			rz_strbuf_append(xref_addresses, ",");
+		}
+		RzFlagItem *f = rz_flag_get_at(core->flags, xref->from, false);
+		if (f) {
+			const char *name = core->flags->realnames && f->realname ? f->realname : f->name;
+			if (f->offset != xref->from) {
+				rz_strbuf_appendf(xref_addresses, "%s + %d\n", name, (int)(xref->from - f->offset));
+			} else {
+				rz_strbuf_append(xref_addresses, name);
+			}
+		} else {
+			char addr_str[32];
+			rz_strf(addr_str, "0x%08" PFMT64x, xref->from);
+			rz_strbuf_append(xref_addresses, addr_str);
+		}
+	}
+	rz_list_free(xrefs);
+	*xref_address_str = rz_strbuf_drain(xref_addresses);
+	*flag_name_str = rz_flag_get_liststr(core->flags, paddr);
+}
+
+static bool strings_print(RzCore *core, RzCmdStateOutput *state, const RzPVector /*<RzBinString *>*/ *vec, bool print_xref) {
+	bool b64str = rz_config_get_b(core->config, "bin.b64str");
+	bool show_blocks = rz_config_get_b(core->config, "bin.show.blocks");
 	int va = (core->io->va || core->bin->is_debugger) ? VA_TRUE : VA_FALSE;
 	RzBinObject *obj = rz_bin_cur_object(core->bin);
 
@@ -2696,7 +2729,11 @@ static bool strings_print(RzCore *core, RzCmdStateOutput *state, const RzPVector
 	RzBinSection *section;
 
 	rz_cmd_state_output_array_start(state);
-	rz_cmd_state_output_set_columnsf(state, "nXXnnsss", "nth", "paddr", "vaddr", "len", "size", "section", "type", "string");
+	if (print_xref) {
+		rz_cmd_state_output_set_columnsf(state, "XXsnnssss", "paddr", "vaddr", "flag", "len", "size", "section", "type", "xref-from", "string");
+	} else {
+		rz_cmd_state_output_set_columnsf(state, "XXnnsss", "paddr", "vaddr", "len", "size", "section", "type", "string");
+	}
 
 	RzBinString b64 = { 0 };
 	rz_pvector_foreach (vec, iter) {
@@ -2705,6 +2742,13 @@ static bool strings_print(RzCore *core, RzCmdStateOutput *state, const RzPVector
 		char quiet_val[20];
 		ut64 paddr, vaddr;
 		paddr = string->paddr;
+
+		char *xref_address_str = NULL;
+		char *flag_name_str = NULL;
+		if (print_xref) {
+			collect_string_xrefs_and_flags(core, paddr, &xref_address_str, &flag_name_str);
+		}
+
 		vaddr = obj ? rva(obj, paddr, string->vaddr, va) : paddr;
 		if (!rz_bin_string_filter(core->bin, string->string, vaddr)) {
 			continue;
@@ -2742,12 +2786,15 @@ static bool strings_print(RzCore *core, RzCmdStateOutput *state, const RzPVector
 			pj_o(state->d.pj);
 			pj_kn(state->d.pj, "vaddr", vaddr);
 			pj_kn(state->d.pj, "paddr", paddr);
-			pj_kn(state->d.pj, "ordinal", string->ordinal);
 			pj_kn(state->d.pj, "size", string->size);
 			pj_kn(state->d.pj, "length", string->length);
 			pj_ks(state->d.pj, "section", section_name);
 			pj_ks(state->d.pj, "type", type_string);
 			// data itself may be encoded so use pj_ks
+			if (print_xref) {
+				pj_ks(state->d.pj, "flag", flag_name_str);
+				pj_ks(state->d.pj, "xref-from", xref_address_str);
+			}
 			pj_ks(state->d.pj, "string", string->string);
 
 			switch (string->type) {
@@ -2806,39 +2853,50 @@ static bool strings_print(RzCore *core, RzCmdStateOutput *state, const RzPVector
 				}
 			}
 
-			RzStrBuf *buf = rz_strbuf_new(str);
-			switch (string->type) {
-			case RZ_STRING_ENC_UTF8:
-			case RZ_STRING_ENC_MUTF8:
-			case RZ_STRING_ENC_UTF16LE:
-			case RZ_STRING_ENC_UTF32LE:
-				block_list = rz_utf_block_list((const ut8 *)string->string, -1, NULL);
-				if (block_list) {
-					if (block_list[0] == 0 && block_list[1] == -1) {
-						/* Don't show block list if
-						   just Basic Latin (0x00 - 0x7F) */
-						free(block_list);
-						break;
-					}
-					int *block_ptr = block_list;
-					rz_strbuf_append(buf, " blocks=");
-					for (; *block_ptr != -1; block_ptr++) {
-						if (block_ptr != block_list) {
-							rz_strbuf_append(buf, ",");
+			char *bufstr = NULL;
+			if (show_blocks) {
+				RzStrBuf *buf = rz_strbuf_new(str);
+				switch (string->type) {
+				case RZ_STRING_ENC_UTF8:
+				case RZ_STRING_ENC_MUTF8:
+				case RZ_STRING_ENC_UTF16LE:
+				case RZ_STRING_ENC_UTF32LE:
+					block_list = rz_utf_block_list((const ut8 *)string->string, -1, NULL);
+					if (block_list) {
+						if (block_list[0] == 0 && block_list[1] == -1) {
+							/* Don't show block list if
+							   just Basic Latin (0x00 - 0x7F) */
+							free(block_list);
+							break;
 						}
-						const char *name = rz_utf_block_name(*block_ptr);
-						rz_strbuf_appendf(buf, "%s", name ? name : "");
+						int *block_ptr = block_list;
+						rz_strbuf_append(buf, " blocks=");
+						for (; *block_ptr != -1; block_ptr++) {
+							if (block_ptr != block_list) {
+								rz_strbuf_append(buf, ",");
+							}
+							const char *name = rz_utf_block_name(*block_ptr);
+							rz_strbuf_appendf(buf, "%s", name ? name : "");
+						}
+						free(block_list);
 					}
-					free(block_list);
+					break;
+				default:
+					break;
 				}
-				break;
-			default:
-				break;
+				bufstr = rz_strbuf_drain(buf);
+			} else {
+				bufstr = rz_str_dup(str);
 			}
-			char *bufstr = rz_strbuf_drain(buf);
-			rz_table_add_rowf(state->d.t, "nXXddsss", (ut64)string->ordinal, paddr, vaddr,
-				(int)string->length, (int)string->size, section_name,
-				type_string, bufstr);
+			if (print_xref) {
+				rz_table_add_rowf(state->d.t, "XXsddssss", paddr, vaddr, flag_name_str,
+					(int)string->length, (int)string->size, section_name,
+					type_string, xref_address_str, bufstr);
+			} else {
+				rz_table_add_rowf(state->d.t, "XXddsss", paddr, vaddr,
+					(int)string->length, (int)string->size, section_name,
+					type_string, bufstr);
+			}
 			free(bufstr);
 			free(no_dbl_bslash_str);
 			break;
@@ -2860,6 +2918,8 @@ static bool strings_print(RzCore *core, RzCmdStateOutput *state, const RzPVector
 			break;
 		}
 		free(escaped_string);
+		free(flag_name_str);
+		free(xref_address_str);
 	}
 	RZ_FREE(b64.string);
 	rz_cmd_state_output_array_end(state);
@@ -2870,7 +2930,7 @@ RZ_API bool rz_core_bin_strings_print(RZ_NONNULL RzCore *core, RZ_NONNULL RzBinF
 	rz_return_val_if_fail(core && bf && state, false);
 
 	const RzPVector *vec = rz_bin_object_get_strings(bf->o);
-	return strings_print(core, state, vec);
+	return strings_print(core, state, vec, false);
 }
 
 /***
@@ -2889,7 +2949,7 @@ RZ_API RZ_OWN RzPVector /*<RzBinString *>*/ *rz_core_bin_whole_strings(RZ_NONNUL
 		if (!tmp) {
 			return NULL;
 		}
-		rz_io_read_at(core->io, 0, tmp, bf->size);
+		rz_io_read_at_mapped(core->io, 0, tmp, bf->size);
 		rz_buf_write_at(bf->buf, 0, tmp, bf->size);
 	}
 	if (!core->file) {
@@ -2941,7 +3001,7 @@ RZ_API bool rz_core_bin_whole_strings_print(RZ_NONNULL RzCore *core, RZ_NONNULL 
 	if (!l) {
 		return false;
 	}
-	bool res = strings_print(core, state, l);
+	bool res = strings_print(core, state, l, false);
 	rz_pvector_free(l);
 	return res;
 }
@@ -2982,7 +3042,7 @@ RZ_API bool rz_core_bin_xrefs_strings_print(RZ_NONNULL RzCore *core, RZ_NONNULL 
 		}
 		rz_list_free(list);
 	}
-	bool res = strings_print(core, state, xrefs_strings);
+	bool res = strings_print(core, state, xrefs_strings, true);
 	rz_pvector_free(whole_strings);
 	rz_pvector_free(xrefs_strings);
 	return res;
@@ -3061,7 +3121,7 @@ RZ_API bool rz_core_file_info_print(RZ_NONNULL RzCore *core, RZ_NONNULL RzBinFil
 		pj_end(state->d.pj);
 		break;
 	case RZ_OUTPUT_MODE_TABLE: {
-		rz_table_hide_header(state->d.t);
+		rz_table_show_header(state->d.t, false);
 		if (desc) {
 			rz_table_add_rowf(state->d.t, "sd", "fd", desc->fd);
 		}
@@ -3107,6 +3167,44 @@ static const char *str2na(const char *s) {
 	return RZ_STR_ISEMPTY(s) ? "N/A" : s;
 }
 
+static bool core_bin_info_is_number(const char *value) {
+	if (RZ_STR_ISEMPTY(value)) {
+		return false;
+	}
+	for (size_t i = 0; value[i]; ++i) {
+		if (!IS_DIGIT(value[i])) {
+			return false;
+		}
+	}
+	return true;
+}
+
+static const char *core_bin_info_color_selector(const char *value, const char *column, const size_t column_n, const RzTableColumnType type, void *user) {
+	if (!column || !value) {
+		return NULL;
+	}
+	const RzCore *core = (const RzCore *)user;
+	const RzConsContext *ctx = core->cons->context;
+
+	if (RZ_STR_EQ(value, "N/A")) {
+		return ctx->pal.invalid;
+	} else if (value[0] == '0' && value[1] == 'x') {
+		return ctx->pal.offset;
+	} else if (core_bin_info_is_number(value)) {
+		return ctx->pal.num;
+	} else if (rz_str_is_true(value)) {
+		return ctx->pal.graph_true;
+	} else if (rz_str_is_false(value)) {
+		return ctx->pal.graph_false;
+	} else if (RZ_STR_EQ(value, "BE")) {
+		return ctx->pal.ai_seq;
+	} else if (RZ_STR_EQ(value, "LE")) {
+		return ctx->pal.ai_write;
+	}
+
+	return column_n ? ctx->pal.diff_match : ctx->pal.label;
+}
+
 RZ_API bool rz_core_bin_info_print(RZ_NONNULL RzCore *core, RZ_NONNULL RzBinFile *bf, RZ_NONNULL RzCmdStateOutput *state) {
 	rz_return_val_if_fail(core && state, false);
 
@@ -3121,6 +3219,11 @@ RZ_API bool rz_core_bin_info_print(RZ_NONNULL RzCore *core, RZ_NONNULL RzBinFile
 	const char *compiled = NULL;
 	bool havecode;
 	int bits;
+
+	rz_cmd_state_output_set_columnsf(state, "ss", "field", "value");
+	if (core->cons->context->color_mode != COLOR_MODE_DISABLED) {
+		rz_cmd_state_output_set_color_selector(state, core_bin_info_color_selector, core);
+	}
 
 	havecode = is_executable(obj) || rz_pvector_len(obj->entries) > 0;
 	compiled = rz_core_bin_get_compile_time(bf);
@@ -3292,8 +3395,7 @@ RZ_API bool rz_core_bin_info_print(RZ_NONNULL RzCore *core, RZ_NONNULL RzBinFile
 
 		break;
 	case RZ_OUTPUT_MODE_TABLE:
-		rz_table_set_columnsf(t, "ss", "field", "value");
-		rz_table_hide_header(t);
+		rz_table_show_header(t, false);
 
 		rz_table_add_rowf(t, "ss", "arch", str2na(info->arch));
 		rz_table_add_rowf(t, "ss", "cpu", str2na(info->cpu));
@@ -3793,58 +3895,6 @@ static void classdump_java(RzBinClass *c) {
 	rz_cons_printf("}\n\n");
 }
 
-static void bin_class_print_rizin(RzCore *r, RzBinClass *c, ut64 at_min) {
-	RzListIter *iter2;
-	RzBinFile *bf = rz_bin_cur(r->bin);
-	RzBinClassField *f;
-	RzBinSymbol *sym;
-
-	// class
-	char *fn = rz_core_bin_class_build_flag_name(c);
-	if (fn) {
-		rz_cons_printf("f %s @ 0x%" PFMT64x "\n", fn, at_min);
-		free(fn);
-	}
-
-	// super class
-	fn = rz_core_bin_super_build_flag_name(c);
-	if (fn) {
-		rz_cons_printf("f %s @ 0x%" PFMT64x "\n", fn, c->addr);
-		free(fn);
-	}
-
-	// class fields
-	rz_list_foreach (c->fields, iter2, f) {
-		char *fn = rz_core_bin_field_build_flag_name(c, f);
-		if (fn) {
-			rz_cons_printf("f %s @ 0x%08" PFMT64x "\n", fn, f->vaddr);
-			free(fn);
-		}
-	}
-
-	// class methods
-	rz_list_foreach (c->methods, iter2, sym) {
-		char *fn = rz_core_bin_method_build_flag_name(c, sym);
-		if (fn) {
-			rz_cons_printf("f %s @ 0x%" PFMT64x "\n", fn, sym->vaddr);
-			free(fn);
-		}
-	}
-
-	// C struct
-	if (bf->o->lang == RZ_BIN_LANGUAGE_C || bf->o->lang == RZ_BIN_LANGUAGE_CXX || bf->o->lang == RZ_BIN_LANGUAGE_OBJC) {
-		rz_cons_printf("td \"struct %s {", c->name);
-		rz_list_foreach (c->fields, iter2, f) {
-			char *n = objc_name_toc(f->name);
-			char *t = objc_type_toc(f->type);
-			rz_cons_printf(" %s %s;", t, n);
-			free(t);
-			free(n);
-		}
-		rz_cons_printf("};\"\n");
-	}
-}
-
 RZ_API bool rz_core_bin_class_as_source_print(RZ_NONNULL RzCore *core, RZ_NONNULL RzBinFile *bf, const char *class_name) {
 	rz_return_val_if_fail(core && bf, false);
 
@@ -4033,10 +4083,6 @@ RZ_API bool rz_core_bin_classes_print(RZ_NONNULL RzCore *core, RZ_NONNULL RzBinF
 	rz_cmd_state_output_array_start(state);
 	rz_cmd_state_output_set_columnsf(state, "XXXss", "address", "min", "max", "name", "super", NULL);
 
-	if (state->mode == RZ_OUTPUT_MODE_RIZIN) {
-		rz_cons_println("fs classes");
-	}
-
 	rz_pvector_foreach (cs, iter) {
 		c = *iter;
 		ut64 at_min = UT64_MAX;
@@ -4100,9 +4146,6 @@ RZ_API bool rz_core_bin_classes_print(RZ_NONNULL RzCore *core, RZ_NONNULL RzBinF
 			}
 			pj_end(state->d.pj);
 			pj_end(state->d.pj);
-			break;
-		case RZ_OUTPUT_MODE_RIZIN:
-			bin_class_print_rizin(core, c, at_min);
 			break;
 		case RZ_OUTPUT_MODE_TABLE:
 			rz_table_add_rowf(state->d.t, "XXXss", c->addr, at_min, at_max, c->name, c->super);
@@ -4204,35 +4247,34 @@ RZ_API bool rz_core_bin_fields_print(RZ_NONNULL RzCore *core, RZ_NONNULL RzBinFi
 	return true;
 }
 
-RZ_API bool rz_core_bin_headers_print(RZ_NONNULL RzCore *core, RZ_NONNULL RzBinFile *bf) {
-	rz_return_val_if_fail(core, false);
+RZ_API bool rz_core_bin_structured_data_print(RZ_NONNULL RzCore *core, RZ_NONNULL RzBinFile *bf, RzOutputMode mode) {
+	rz_return_val_if_fail(core && bf, false);
 
-	RzBinFile *cur = rz_bin_cur(core->bin);
-	RzBinPlugin *plg = rz_bin_file_cur_plugin(cur);
-	if (plg && plg->header) {
-		plg->header(cur);
-	}
-	return true;
-}
-
-static int bin_trycatch(RzCore *core, PJ *pj, int mode) {
-	RzBinFile *bf = rz_bin_cur(core->bin);
-	void **iter;
-	RzBinTrycatch *tc;
-	RzPVector *trycatch = rz_bin_file_get_trycatch(bf);
-	int idx = 0;
-	// FIXME: json mode
-	rz_pvector_foreach (trycatch, iter) {
-		tc = *iter;
-		rz_cons_printf("f+ try.%d.%" PFMT64x ".from @ 0x%08" PFMT64x "\n", idx, tc->source, tc->from);
-		rz_cons_printf("f+ try.%d.%" PFMT64x ".to @ 0x%08" PFMT64x "\n", idx, tc->source, tc->to);
-		rz_cons_printf("f+ try.%d.%" PFMT64x ".catch @ 0x%08" PFMT64x "\n", idx, tc->source, tc->handler);
-		if (tc->filter) {
-			rz_cons_printf("f+ try.%d.%" PFMT64x ".filter @ 0x%08" PFMT64x "\n", idx, tc->source, tc->filter);
+	RzBinObject *obj = rz_bin_cur_object(core->bin);
+	const RzStructuredData *sf = obj ? rz_bin_object_get_structured_data(obj) : NULL;
+	if (!sf) {
+		if (mode == RZ_OUTPUT_MODE_JSON) {
+			rz_cons_print("{}\n");
 		}
-		idx++;
+		return true;
 	}
-	rz_pvector_free(trycatch);
+
+	char *output = NULL;
+	switch (mode) {
+	case RZ_OUTPUT_MODE_JSON:
+		output = rz_structured_data_to_json(sf);
+		break;
+	case RZ_OUTPUT_MODE_STANDARD:
+		output = rz_structured_data_to_yaml(sf);
+		break;
+	default:
+		rz_warn_if_reached();
+		break;
+	}
+
+	rz_cons_printf("%s\n", output);
+	free(output);
+
 	return true;
 }
 
@@ -4325,11 +4367,9 @@ static void bin_pe_versioninfo(RzCore *r, PJ *pj, int mode) {
 					int lenval = 0;
 					ut8 *key_utf16 = sdb_decode(sdb_const_get(sdb, "key"), &lenkey);
 					ut8 *val_utf16 = sdb_decode(sdb_const_get(sdb, "value"), &lenval);
-					ut8 *key_utf8 = calloc(lenkey * 2, 1);
-					ut8 *val_utf8 = calloc(lenval * 2, 1);
-					if (!key_utf8 || !val_utf8 ||
-						rz_str_utf16_to_utf8(key_utf8, lenkey * 2, key_utf16, lenkey, true) < 0 ||
-						rz_str_utf16_to_utf8(val_utf8, lenval * 2, val_utf16, lenval, true) < 0) {
+					ut8 *key_utf8 = rz_str_utf16_to_utf8(key_utf16, lenkey, false);
+					ut8 *val_utf8 = rz_str_utf16_to_utf8(val_utf16, lenval, false);
+					if (!key_utf8 || !val_utf8 || !key_utf16 || !val_utf16) {
 						RZ_LOG_WARN("core: cannot decode utf16 to utf8\n");
 					} else if (IS_MODE_JSON(mode)) {
 						pj_ks(pj, (char *)key_utf8, (char *)val_utf8);
@@ -4562,37 +4602,37 @@ static int bin_versioninfo(RzCore *r, PJ *pj, int mode) {
 	return true;
 }
 
-RZ_API int rz_core_bin_set_arch_bits(RzCore *r, const char *name, const char *arch, ut16 bits) {
-	int fd = rz_io_fd_get_current(r->io);
-	RzIODesc *desc = rz_io_desc_get(r->io, fd);
+/**
+ * \brief Sets the current architecture and bits to the given values.
+ * If there is a RzBinFile with \p filename, and/or an object for \p arch and \p bits,
+ * it will load it and set it as main object file.
+ *
+ * \param r The current RzCore isntance to update.
+ * \param filename (Optional) The filename of the RzBinFile to load.
+ * \param arch The architecture name.
+ * \param bits The architecture bits.
+ *
+ * \return True if loading the binary file was successful. False otherwise.
+ */
+RZ_API bool rz_core_bin_set_arch_bits(RZ_NONNULL RzCore *r, RZ_NULLABLE const char *filename, RZ_NULLABLE const char *arch, ut16 bits) {
+	rz_return_val_if_fail(r, false);
 	RzBinFile *curfile, *binfile = NULL;
-	if (!name) {
-		if (!desc || !desc->name) {
-			return false;
-		}
-		name = desc->name;
-	}
 	/* Check if the arch name is a valid name */
 	if (!rz_asm_is_valid(r->rasm, arch)) {
 		return false;
 	}
 	/* Find a file with the requested name/arch/bits */
-	binfile = rz_bin_file_find_by_arch_bits(r->bin, arch, bits);
+	binfile = rz_bin_file_find_by_arch_bits(r->bin, arch, bits, NULL, filename);
 	if (!binfile) {
 		return false;
 	}
-	if (!rz_bin_use_arch(r->bin, arch, bits, name)) {
+	if (!rz_bin_use_arch(r->bin, arch, bits, NULL, filename)) {
 		return false;
 	}
 	curfile = rz_bin_cur(r->bin);
 	// set env if the binfile changed or we are dealing with xtr
 	if (curfile != binfile || binfile->curxtr) {
 		rz_core_bin_set_cur(r, binfile);
-		if (binfile->o && binfile->o->info) {
-			free(binfile->o->info->arch);
-			binfile->o->info->arch = rz_str_dup(arch);
-			binfile->o->info->bits = bits;
-		}
 		return rz_core_bin_apply_all_info(r, binfile);
 	}
 	return true;
@@ -4883,7 +4923,7 @@ out:
 RZ_IPI RzCmdStatus rz_core_bin_plugin_print(const RzBinPlugin *bp, RzCmdStateOutput *state) {
 	rz_return_val_if_fail(bp && state, RZ_CMD_STATUS_ERROR);
 
-	rz_cmd_state_output_set_columnsf(state, "sss", "type", "name", "description");
+	rz_cmd_state_output_set_columnsf(state, "sssss", "name", "license", "author", "description", "version");
 
 	switch (state->mode) {
 	case RZ_OUTPUT_MODE_QUIET:
@@ -4905,13 +4945,18 @@ RZ_IPI RzCmdStatus rz_core_bin_plugin_print(const RzBinPlugin *bp, RzCmdStateOut
 		pj_end(state->d.pj);
 		break;
 	case RZ_OUTPUT_MODE_STANDARD:
-		rz_cons_printf("bin  %-11s %s (%s) %s %s\n",
-			bp->name, bp->desc, bp->license ? bp->license : "???",
-			bp->version ? bp->version : "",
-			bp->author ? bp->author : "");
+		rz_cons_printf("%-12s %-9s %-15s %-38s %s\n", bp->name,
+			bp->license ? bp->license : "???",
+			bp->author ? bp->author : "",
+			bp->desc,
+			bp->version ? bp->version : "");
 		break;
 	case RZ_OUTPUT_MODE_TABLE:
-		rz_table_add_rowf(state->d.t, "sss", "bin", bp->name, bp->desc);
+		rz_table_add_rowf(state->d.t, "sssss", bp->name,
+			bp->license ? bp->license : "",
+			bp->author ? bp->author : "",
+			bp->desc,
+			bp->version ? bp->version : "");
 		break;
 	default:
 		rz_warn_if_reached();
@@ -4925,7 +4970,7 @@ RZ_IPI RzCmdStatus rz_core_binxtr_plugin_print(const RzBinXtrPlugin *bx, RzCmdSt
 
 	const char *name = NULL;
 
-	rz_cmd_state_output_set_columnsf(state, "sss", "type", "name", "description");
+	rz_cmd_state_output_set_columnsf(state, "ssss", "name", "license", "author", "description");
 	switch (state->mode) {
 	case RZ_OUTPUT_MODE_QUIET:
 		rz_cons_println(bx->name);
@@ -4939,11 +4984,16 @@ RZ_IPI RzCmdStatus rz_core_binxtr_plugin_print(const RzBinXtrPlugin *bx, RzCmdSt
 		break;
 	case RZ_OUTPUT_MODE_STANDARD:
 		name = strncmp(bx->name, "xtr.", 4) ? bx->name : bx->name + 3;
-		rz_cons_printf("xtr  %-11s %s (%s)\n", name,
-			bx->desc, bx->license ? bx->license : "???");
+		rz_cons_printf("%-12s %-9s %-15s %s\n", name,
+			bx->license ? bx->license : "???",
+			"",
+			bx->desc);
 		break;
 	case RZ_OUTPUT_MODE_TABLE:
-		rz_table_add_rowf(state->d.t, "sss", "xtr", bx->name, bx->desc);
+		rz_table_add_rowf(state->d.t, "ssss", bx->name,
+			bx->license,
+			"",
+			bx->desc);
 		break;
 	default:
 		rz_warn_if_reached();
@@ -5225,15 +5275,37 @@ RZ_API bool rz_core_bin_versions_print(RZ_NONNULL RzCore *core, RZ_NONNULL RzBin
 RZ_API bool rz_core_bin_trycatch_print(RZ_NONNULL RzCore *core, RZ_NONNULL RzBinFile *bf, RZ_NONNULL RzCmdStateOutput *state) {
 	rz_return_val_if_fail(core && state, false);
 
-	// TODO: add rz_bin_object_get_trycatch and switch to table + json output
-	switch (state->mode) {
-	case RZ_OUTPUT_MODE_RIZIN:
-		bin_trycatch(core, NULL, RZ_MODE_PRINT);
-		break;
-	default:
-		rz_warn_if_reached();
-		break;
+	rz_cmd_state_output_set_columnsf(state, "XXXXX", "source", "from", "to", "handler", "filter");
+	rz_cmd_state_output_array_start(state);
+
+	void **iter;
+	RzBinTrycatch *tc;
+	RzPVector *trycatch = rz_bin_file_get_trycatch(bf);
+
+	rz_pvector_foreach (trycatch, iter) {
+		tc = *iter;
+		switch (state->mode) {
+		case RZ_OUTPUT_MODE_TABLE:
+			rz_table_add_rowf(state->d.t, "XXXXX", tc->source, tc->from, tc->to, tc->handler, tc->filter);
+			break;
+		case RZ_OUTPUT_MODE_JSON:
+			pj_o(state->d.pj);
+			pj_kn(state->d.pj, "source", tc->source);
+			pj_kn(state->d.pj, "from", tc->from);
+			pj_kn(state->d.pj, "to", tc->to);
+			pj_kn(state->d.pj, "handler", tc->handler);
+			pj_kn(state->d.pj, "filter", tc->filter);
+			pj_end(state->d.pj);
+			break;
+		default:
+			rz_warn_if_reached();
+			break;
+		}
 	}
+
+	rz_pvector_free(trycatch);
+
+	rz_cmd_state_output_array_end(state);
 	return true;
 }
 
@@ -5279,9 +5351,6 @@ RZ_API bool rz_core_bin_size_print(RZ_NONNULL RzCore *core, RZ_NONNULL RzBinFile
 	case RZ_OUTPUT_MODE_JSON:
 		pj_n(state->d.pj, size);
 		break;
-	case RZ_OUTPUT_MODE_RIZIN:
-		rz_cons_printf("f bin_size @ %" PFMT64u "\n", size);
-		break;
 	case RZ_OUTPUT_MODE_STANDARD:
 		rz_cons_printf("%" PFMT64u "\n", size);
 		break;
@@ -5297,12 +5366,13 @@ struct arch_ctx {
 	ut64 size;
 	const char *arch;
 	int bits;
+	bool big_endian;
 	const char *machine;
 };
 
 static void print_arch(RzBin *bin, RzCmdStateOutput *state, struct arch_ctx *ctx, const char *flag, RzBinInfo *info) {
 	char str_fmt[30];
-	const char *fmt = "Xnss";
+	const char *fmt = "Xnsisb";
 
 	switch (state->mode) {
 	case RZ_OUTPUT_MODE_QUIET:
@@ -5312,6 +5382,7 @@ static void print_arch(RzBin *bin, RzCmdStateOutput *state, struct arch_ctx *ctx
 		pj_o(state->d.pj);
 		pj_ks(state->d.pj, "arch", ctx->arch);
 		pj_ki(state->d.pj, "bits", ctx->bits);
+		pj_kb(state->d.pj, "big_endian", ctx->big_endian);
 		pj_kn(state->d.pj, "offset", ctx->offset);
 		pj_kn(state->d.pj, "size", ctx->size);
 		if (info) {
@@ -5325,11 +5396,11 @@ static void print_arch(RzBin *bin, RzCmdStateOutput *state, struct arch_ctx *ctx
 		break;
 	case RZ_OUTPUT_MODE_TABLE:
 		if (flag && strcmp(flag, "unknown_flag")) {
-			rz_strf(str_fmt, "%s_%i %s", ctx->arch, ctx->bits, flag);
+			rz_strf(str_fmt, "%s %s", ctx->arch, flag);
 		} else {
-			rz_strf(str_fmt, "%s_%i", ctx->arch, ctx->bits);
+			rz_strf(str_fmt, "%s", ctx->arch);
 		}
-		rz_table_add_rowf(state->d.t, fmt, ctx->offset, ctx->size, str_fmt, ctx->machine);
+		rz_table_add_rowf(state->d.t, fmt, ctx->offset, ctx->size, str_fmt, ctx->bits, ctx->machine, ctx->big_endian);
 		break;
 	default:
 		rz_warn_if_reached();
@@ -5345,9 +5416,9 @@ RZ_API bool rz_core_bin_archs_print(RZ_NONNULL RzBin *bin, RZ_NONNULL RzCmdState
 		return false;
 	}
 
-	const char *fmt = "Xnss";
+	const char *fmt = "Xnsisb";
 	rz_cmd_state_output_array_start(state);
-	rz_cmd_state_output_set_columnsf(state, fmt, "offset", "size", "arch", "machine", NULL);
+	rz_cmd_state_output_set_columnsf(state, fmt, "offset", "size", "arch", "bits", "machine", "big_endian", NULL);
 
 	if (binfile->curxtr) {
 		RzListIter *iter_xtr;
@@ -5362,6 +5433,7 @@ RZ_API bool rz_core_bin_archs_print(RZ_NONNULL RzBin *bin, RZ_NONNULL RzCmdState
 			ctx.size = xtr_data->size;
 			ctx.arch = xtr_data->metadata->arch;
 			ctx.bits = xtr_data->metadata->bits;
+			ctx.big_endian = xtr_data->metadata->big_endian;
 			ctx.machine = xtr_data->metadata->machine;
 
 			print_arch(bin, state, &ctx, NULL, NULL);
@@ -5374,6 +5446,7 @@ RZ_API bool rz_core_bin_archs_print(RZ_NONNULL RzBin *bin, RZ_NONNULL RzCmdState
 		ctx.size = obj->obj_size;
 		ctx.arch = (info && info->arch) ? info->arch : "unk_0";
 		ctx.bits = info ? info->bits : 0;
+		ctx.big_endian = info ? info->big_endian : false;
 		ctx.machine = info ? info->machine : "unknown_machine";
 
 		const char *h_flag = info ? info->head_flag : NULL;

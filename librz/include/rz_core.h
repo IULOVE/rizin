@@ -34,6 +34,7 @@
 #include <rz_util/rz_annotated_code.h>
 #include <rz_heap_glibc.h>
 #include <rz_windows_heap.h>
+#include <rz_mark.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -199,6 +200,49 @@ typedef struct {
 	char *cmd;
 } RzCoreGadget;
 
+/**
+ * \brief Options for controlling address description output.
+ *
+ * This structure contains flags that control how addresses are described
+ * and formatted. It can be passed to rz_core_addr_describe() and related
+ * functions to customize the output.
+ */
+typedef struct rz_core_addr_options_t {
+	bool show_offset; ///< Show the address offset if no name is found
+	bool prefer_function; ///< Prefer function names over flag names
+	bool show_flag; ///< Include flag names in the description
+	bool use_decimal; ///< Use decimal instead of hexadecimal for offsets
+	bool show_color; ///< Include color codes in the output
+	bool show_source_info; ///< Include source file/line information
+	bool use_realnames; ///< Use realnames for flags instead of names
+	st64 max_flag_delta; ///< Maximum delta from flag offset to show (0 = unlimited, negative = use default 8192)
+	bool use_spaces_around_delta; ///< Use spaces around +/- in delta format (e.g., "sym + 10" vs "sym+10")
+} RzCoreAddrOptions;
+
+/**
+ * \brief Description of an address with human-readable information
+ *
+ * This structure contains comprehensive information about an address,
+ * including its relation to functions, flags, and source code.
+ */
+typedef struct rz_core_addr_t {
+	ut64 addr; ///< The address being described
+
+	char *name; ///< Combined name (deprecated, use fcn_name or flag_name)
+
+	char *fcn_name; ///< Name of the function containing the address
+	ut64 fcn_addr; ///< Address of the function
+	st64 fcn_delta; ///< Delta from function start (addr - fcn_addr)
+
+	char *flag_name; ///< Name of the flag at or before the address
+	ut64 flag_offset; ///< Offset of the flag
+	st64 flag_delta; ///< Delta from flag (addr - flag_offset)
+
+	char *source_file; ///< Source file name (if debug info available)
+	ut32 source_line; ///< Source line number (0 if unknown)
+	ut32 source_column; ///< Source column number (0 if unknown)
+} RzCoreAddr;
+
 typedef struct rz_core_task_t RzCoreTask;
 
 /**
@@ -282,6 +326,7 @@ struct rz_core_t {
 	RzLang *lang;
 	RzDebug *dbg;
 	RzFlag *flags;
+	RzMark *marks;
 	char *lastsearch; ///< Legacy search. Will be removed
 	RzSearch *search; ///< Legacy search. Will be removed
 	RzEgg *egg;
@@ -339,9 +384,10 @@ struct rz_core_t {
 	RzCoreSeekHistory seek_history;
 	RzHash *hash;
 	RzList /*<char *>*/ *warnings_after;
+	RzPath *sys_path; ///< pointer to RzPath, contains path prefix of the system
 
-	bool marks_init;
-	ut64 marks[UT8_MAX + 1];
+	bool vmarks_init;
+	ut64 vmarks[UT8_MAX + 1];
 
 	RzMainCallback rz_main_rizin;
 	// int (*rz_main_rizin)(int argc, char **argv);
@@ -409,13 +455,11 @@ RZ_API void rz_core_notify_begin_str(RZ_NONNULL RzCore *core, RZ_NONNULL const c
 RZ_API void rz_core_notify_done_str(RZ_NONNULL RzCore *core, RZ_NONNULL const char *text);
 RZ_API void rz_core_notify_error_str(RZ_NONNULL RzCore *core, RZ_NONNULL const char *text);
 
-RZ_API void rz_core_warn_after_output(RZ_NONNULL RzCore *core, RZ_NONNULL const char *warning);
+RZ_API void rz_core_log_after(RZ_NONNULL RzCore *core, const char *funcname, const char *filename,
+	ut32 lineno, RzLogLevel level, const char *fmtstr, ...) RZ_PRINTF_CHECK(6, 7);
 
-/**
- * \brief APIs to handle Visual Gadgets
- */
-RZ_API void rz_core_gadget_free(RzCoreGadget *g);
-RZ_API void rz_core_gadget_print(RzCore *core);
+#define RZ_LOG_WARN_AFTER(core, fmtstr, ...) rz_core_log_after(core, MACRO_LOG_FUNC, __FILE__, \
+	__LINE__, RZ_LOGLVL_WARN, fmtstr, ##__VA_ARGS__);
 
 RZ_API bool rz_core_plugin_init(RzCore *core);
 RZ_API bool rz_core_plugin_add(RzCore *core, RZ_NONNULL RzCorePlugin *plugin);
@@ -593,6 +637,42 @@ RZ_API void rz_backtrace_free(RZ_NULLABLE RzBacktrace *bt);
 RZ_API RzCmdStatus rz_core_debug_plugins_print(RZ_NONNULL RZ_BORROW RzCore *core, RZ_OUT RzCmdStateOutput *state);
 RZ_API void rz_core_debug_map_update_flags(RzCore *core);
 RZ_API void rz_core_debug_map_print(RzCore *core, ut64 addr, RzCmdStateOutput *state);
+
+/**
+ * \defgroup caddr Address Description API
+ * \brief Unified API for describing addresses in human-readable formats
+ *
+ * This API provides functions to generate human-readable descriptions of memory
+ * addresses, combining information from flags, functions, and debug symbols.
+ * It supports various output formats including name+offset notation (e.g., "main+0x10"),
+ * source file information, and JSON output.
+ *
+ * Example usage:
+ * \code
+ * char *desc = rz_core_addr_get_name_delta(core, 0x401010);
+ * // Returns "main+16" or "0x401010" if no symbol found
+ * rz_cons_printf("Address: %s\n", desc);
+ * free(desc);
+ * \endcode
+ *
+ */
+
+RZ_API RZ_OWN RzCoreAddrOptions *rz_core_addr_options_new(void);
+RZ_API void rz_core_addr_options_free(RZ_NULLABLE RzCoreAddrOptions *opts);
+RZ_API void rz_core_addr_free(RZ_NULLABLE RzCoreAddr *desc);
+RZ_API RZ_OWN RzCoreAddr *rz_core_addr_describe(RZ_NONNULL RzCore *core, ut64 addr, RZ_NULLABLE const RzCoreAddrOptions *opts);
+RZ_API RZ_OWN char *rz_core_addr_to_string(RZ_NONNULL const RzCoreAddr *desc, RZ_NULLABLE const RzCoreAddrOptions *opts);
+RZ_API RZ_OWN char *rz_core_addr_describe_string(RZ_NONNULL RzCore *core, ut64 addr, RZ_NULLABLE const RzCoreAddrOptions *opts);
+RZ_API RZ_OWN char *rz_core_addr_get_name_delta(RZ_NONNULL RzCore *core, ut64 addr);
+RZ_API RZ_OWN RzCoreAddr *rz_core_addr_describe_with_function(RZ_NONNULL RzCore *core, ut64 addr);
+RZ_API RZ_OWN RzCoreAddr *rz_core_addr_describe_with_source(RZ_NONNULL RzCore *core, ut64 addr);
+RZ_API RZ_OWN char *rz_core_addr_format_for_display(RZ_NULLABLE RzPrint *print, ut64 addr, RZ_NULLABLE const RzCoreAddrOptions *opts);
+RZ_API void rz_core_addr_to_pj(RZ_NONNULL PJ *pj, RZ_NONNULL const RzCoreAddr *desc, RZ_NULLABLE const RzCoreAddrOptions *opts);
+RZ_API void rz_core_addr_describe_pj(RZ_NONNULL RzCore *core, RZ_NONNULL PJ *pj, ut64 addr, RZ_NULLABLE const RzCoreAddrOptions *opts);
+RZ_API bool rz_core_addr_get_reloff_info(RZ_NONNULL RzCore *core, ut64 addr, bool prefer_function, bool use_flags, RZ_OUT RZ_NULLABLE char **out_name, RZ_OUT RZ_NULLABLE st64 *out_delta);
+RZ_API RZ_OWN char *rz_core_addr_get_function_offset(RZ_NONNULL RzCore *core, ut64 addr);
+RZ_API RZ_OWN char *rz_core_addr_get_flag_offset(RZ_NONNULL RzFlag *flags, ut64 addr);
+RZ_API RZ_OWN char *rz_core_addr_get_flag_offset_prompt(RZ_NONNULL RzFlag *flags, ut64 addr);
 
 /* chash.c */
 RZ_API RzCmdStatus rz_core_hash_plugins_print(RZ_NONNULL RZ_BORROW RzHash *hash, RZ_OUT RzCmdStateOutput *state);
@@ -861,7 +941,6 @@ RZ_API int rz_core_print_disasm(RZ_NONNULL RzCore *core, ut64 addr, RZ_NONNULL u
 RZ_API int rz_core_print_disasm_json(RzCore *core, ut64 addr, ut8 *buf, int len, int lines, PJ *pj);
 RZ_API int rz_core_print_disasm_instructions_with_buf(RzCore *core, ut64 address, ut8 *buf, int nb_bytes, int nb_opcodes);
 RZ_API int rz_core_print_disasm_instructions(RzCore *core, int nb_bytes, int nb_opcodes);
-RZ_API int rz_core_print_disasm_all(RzCore *core, ut64 addr, int l, int len, int mode);
 RZ_API int rz_core_disasm_pdi_with_buf(RzCore *core, ut64 address, ut8 *buf, ut32 nb_opcodes, ut32 nb_bytes, int fmt);
 RZ_API int rz_core_disasm_pdi(RzCore *core, int nb_opcodes, int nb_bytes, int fmt);
 RZ_API int rz_core_disasm_pde(RzCore *core, int nb_opcodes, RzCmdStateOutput *state);
@@ -986,7 +1065,7 @@ typedef struct rz_core_bin_filter_t {
 	const char *name;
 } RzCoreBinFilter;
 
-RZ_API int rz_core_bin_set_arch_bits(RzCore *r, const char *name, const char *arch, ut16 bits);
+RZ_API bool rz_core_bin_set_arch_bits(RZ_NONNULL RzCore *r, RZ_NULLABLE const char *filename, RZ_NULLABLE const char *arch, ut16 bits);
 RZ_API int rz_core_bin_update_arch_bits(RzCore *r);
 RZ_API RZ_OWN char *rz_core_bin_class_build_flag_name(RZ_NONNULL RzBinClass *cls);
 RZ_API RZ_OWN char *rz_core_bin_super_build_flag_name(RZ_NONNULL RzBinClass *cls);
@@ -997,7 +1076,7 @@ RZ_API RZ_OWN char *rz_core_bin_pdb_get_filename(RZ_NONNULL RzCore *core);
 RZ_API bool rz_core_bin_pdb_load(RZ_NONNULL RzCore *core, RZ_NONNULL const char *filename);
 RZ_API RzPdb *rz_core_pdb_load_info(RZ_NONNULL RzCore *core, RZ_NONNULL const char *file);
 RZ_API void rz_core_pdb_info_print(RZ_NONNULL RzCore *core, RZ_NONNULL RzTypeDB *db, RZ_NONNULL RzPdb *pdb, RZ_NONNULL RzCmdStateOutput *state);
-RZ_API char *rz_core_bin_pdb_gvars_as_string(RZ_NONNULL const RzPdb *pdb, const ut64 img_base, RzCmdStateOutput *state);
+RZ_API char *rz_core_bin_pdb_gvars_as_string(RZ_NONNULL RzPdb *pdb, const ut64 img_base, RzCmdStateOutput *state);
 RZ_API RzCmdStatus rz_core_bin_plugins_print(RzBin *bin, RzCmdStateOutput *state);
 
 RZ_API bool rz_core_bin_archs_print(RZ_NONNULL RzBin *bin, RZ_NONNULL RzCmdStateOutput *state);
@@ -1027,7 +1106,7 @@ RZ_API bool rz_core_bin_class_fields_print(RZ_NONNULL RzCore *core, RZ_NONNULL R
 RZ_API bool rz_core_bin_class_methods_print(RZ_NONNULL RzCore *core, RZ_NONNULL RzBinFile *bf, RZ_NONNULL RzCmdStateOutput *state, const char *class_name);
 RZ_API bool rz_core_bin_signatures_print(RZ_NONNULL RzCore *core, RZ_NONNULL RzBinFile *bf, RZ_NONNULL RzCmdStateOutput *state);
 RZ_API bool rz_core_bin_fields_print(RZ_NONNULL RzCore *core, RZ_NONNULL RzBinFile *bf, RZ_NONNULL RzCmdStateOutput *state);
-RZ_API bool rz_core_bin_headers_print(RZ_NONNULL RzCore *core, RZ_NONNULL RzBinFile *bf);
+RZ_API bool rz_core_bin_structured_data_print(RZ_NONNULL RzCore *core, RZ_NONNULL RzBinFile *bf, RzOutputMode mode);
 RZ_API bool rz_core_bin_dwarf_print(RZ_NONNULL RzCore *core, RZ_NONNULL RzBinFile *bf, RZ_NONNULL RzCmdStateOutput *state);
 RZ_API bool rz_core_bin_memory_print(RZ_NONNULL RzCore *core, RZ_NONNULL RzBinFile *bf, RZ_NONNULL RzCmdStateOutput *state);
 RZ_API bool rz_core_bin_resources_print(RZ_NONNULL RzCore *core, RZ_NONNULL RzBinFile *bf, RZ_NONNULL RzCmdStateOutput *state, RZ_NULLABLE RzList /*<char *>*/ *hashes);
@@ -1160,7 +1239,7 @@ typedef struct {
 	RzVector /*<RzCoreAnalysisStatsItem>*/ blocks;
 } RzCoreAnalysisStats;
 
-RZ_API char *rz_core_analysis_hasrefs(RzCore *core, ut64 value, int mode);
+RZ_API char *rz_core_analysis_hasrefs(RzCore *core, ut64 value, RzOutputMode mode);
 RZ_API char *rz_core_analysis_get_comments(RzCore *core, ut64 addr);
 RZ_API RZ_OWN RzCoreAnalysisStats *rz_core_analysis_get_stats(RZ_NONNULL RzCore *a, ut64 from, ut64 to, ut64 step);
 RZ_API void rz_core_analysis_stats_free(RzCoreAnalysisStats *s);
@@ -1252,8 +1331,6 @@ typedef void *(*RzCoreTaskFunction)(RzCore *core, void *user);
 RZ_API RzCoreTask *rz_core_function_task_new(RzCore *core, RzCoreTaskFunction fcn, void *fcn_user);
 RZ_API void *rz_core_function_task_get_result(RzCoreTask *task);
 RZ_API const char *rz_core_task_status(RzCoreTask *task);
-RZ_API void rz_core_task_print(RzCore *core, RzCoreTask *task, int mode, PJ *j);
-RZ_API void rz_core_task_list(RzCore *core, int mode);
 RZ_API bool rz_core_task_is_cmd(RzCore *core, int id);
 RZ_API void rz_core_task_del_all_done(RzCore *core);
 

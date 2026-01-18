@@ -96,13 +96,22 @@ NAME=dm flags after ood
 FILE=bins/elf/analysis/x86-helloworld-gcc
 ARGS=-e log.level=4
 CMDS=<<EOF
+. scripts/map_clean.rz
 ood
 fl@F:maps~?
-dm*~?
+.(fl_F_maps_clean)
 EOF
 EXPECT=<<EOF
 9
-11
+0x08048000 4096 ..._rizin_test_bins_elf_analysis_x86_helloworld_gcc.r_x
+0x08049000 4096 ..._rizin_test_bins_elf_analysis_x86_helloworld_gcc.rw
+0x________ 16384 vvar_.r
+0x________ 8192 vdso_.r_x
+0x________ 4096 usr_lib32_ld_linux.so.2.r
+0x________ 143360 usr_lib32_ld_linux.so.2.r_x
+0x________ 57344 usr_lib32_ld_linux.so.2.r.________
+0x________ 12288 usr_lib32_ld_linux.so.2.rw
+0x________ 1_____ stack_.rw
 EOF
 RUN
 

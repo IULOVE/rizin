@@ -53,46 +53,50 @@
 		SET_SRC_DST_3_REGS(op); \
 	}
 
-static void opex(RzStrBuf *buf, csh handle, cs_insn *insn) {
-	int i;
-	PJ *pj = pj_new();
-	if (!pj) {
-		return;
+static RzStructuredData *mips_opex(csh handle, cs_insn *insn) {
+	if (!insn->detail) {
+		return NULL;
 	}
-	pj_o(pj);
-	pj_ka(pj, "operands");
+
+	RzStructuredData *root = rz_structured_data_new_map();
+	if (!root) {
+		return NULL;
+	}
+
+	RzStructuredData *opex = rz_structured_data_map_add_map(root, "opex");
+	if (!opex) {
+		rz_structured_data_free(root);
+		return NULL;
+	}
+
+	RzStructuredData *operands = rz_structured_data_map_add_array(opex, "operands");
 	cs_mips *x = &insn->detail->mips;
-	for (i = 0; i < x->op_count; i++) {
+	for (st32 i = 0; i < x->op_count; i++) {
 		cs_mips_op *op = x->operands + i;
-		pj_o(pj);
+		RzStructuredData *operand = rz_structured_data_array_add_map(operands);
 		switch (op->type) {
 		case MIPS_OP_REG:
-			pj_ks(pj, "type", "reg");
-			pj_ks(pj, "value", cs_reg_name(handle, op->reg));
+			rz_structured_data_map_add_string(operand, "type", "reg");
+			rz_structured_data_map_add_string(operand, "value", cs_reg_name(handle, op->reg));
 			break;
 		case MIPS_OP_IMM:
-			pj_ks(pj, "type", "imm");
-			pj_kN(pj, "value", op->imm);
+			rz_structured_data_map_add_string(operand, "type", "imm");
+			rz_structured_data_map_add_signed(operand, "value", op->imm);
 			break;
 		case MIPS_OP_MEM:
-			pj_ks(pj, "type", "mem");
+			rz_structured_data_map_add_string(operand, "type", "mem");
 			if (op->mem.base != MIPS_REG_INVALID) {
-				pj_ks(pj, "base", cs_reg_name(handle, op->mem.base));
+				rz_structured_data_map_add_string(operand, "base", cs_reg_name(handle, op->mem.base));
 			}
-			pj_kN(pj, "disp", op->mem.disp);
+			rz_structured_data_map_add_signed(operand, "disp", op->mem.disp);
 			break;
 		default:
-			pj_ks(pj, "type", "invalid");
+			rz_structured_data_map_add_string(operand, "type", "invalid");
 			break;
 		}
-		pj_end(pj); /* o operand */
 	}
-	pj_end(pj); /* a operands */
-	pj_end(pj);
 
-	rz_strbuf_init(buf);
-	rz_strbuf_append(buf, pj_string(pj));
-	pj_free(pj);
+	return root;
 }
 
 static int parse_reg_name(RzRegItem *reg, csh handle, cs_insn *insn, int reg_num) {
@@ -203,6 +207,38 @@ static void set_opdir(RzAnalysisOp *op) {
 	}
 }
 
+#if CS_NEXT_VERSION >= 6
+static void mips_set_family(csh handle, cs_insn *insn, RzAnalysisOp *op) {
+	if (cs_insn_group(handle, insn, MIPS_GRP_PRIVILEGE)) {
+		op->family = RZ_ANALYSIS_OP_FAMILY_PRIV;
+	} else if (cs_insn_group(handle, insn, MIPS_FEATURE_ISFP64BIT)) {
+		op->family = RZ_ANALYSIS_OP_FAMILY_FPU;
+	} else if (cs_insn_group(handle, insn, MIPS_FEATURE_ISSINGLEFLOAT)) {
+		op->family = RZ_ANALYSIS_OP_FAMILY_FPU;
+	} else if (cs_insn_group(handle, insn, MIPS_FEATURE_HASMIPS3D)) {
+		op->family = RZ_ANALYSIS_OP_FAMILY_MMX;
+	} else if (cs_insn_group(handle, insn, MIPS_FEATURE_HASDSP)) {
+		op->family = RZ_ANALYSIS_OP_FAMILY_MMX;
+	} else if (cs_insn_group(handle, insn, MIPS_FEATURE_HASDSPR2)) {
+		op->family = RZ_ANALYSIS_OP_FAMILY_MMX;
+	} else if (cs_insn_group(handle, insn, MIPS_FEATURE_HASDSPR3)) {
+		op->family = RZ_ANALYSIS_OP_FAMILY_MMX;
+	} else if (cs_insn_group(handle, insn, MIPS_FEATURE_HASMSA)) {
+		op->family = RZ_ANALYSIS_OP_FAMILY_MMX;
+	} else if (cs_insn_group(handle, insn, MIPS_FEATURE_HASVIRT)) {
+		op->family = RZ_ANALYSIS_OP_FAMILY_VIRT;
+	} else if (cs_insn_group(handle, insn, MIPS_FEATURE_HASEVA)) {
+		op->family = RZ_ANALYSIS_OP_FAMILY_VIRT;
+	} else if (cs_insn_group(handle, insn, MIPS_FEATURE_HASMT)) {
+		op->family = RZ_ANALYSIS_OP_FAMILY_THREAD;
+	} else if (cs_insn_group(handle, insn, MIPS_FEATURE_HASCRC)) {
+		op->family = RZ_ANALYSIS_OP_FAMILY_CRYPTO;
+	} else {
+		op->family = RZ_ANALYSIS_OP_FAMILY_CPU;
+	}
+}
+#endif
+
 static int mips_analyze_op(RzAnalysis *analysis, RzAnalysisOp *op, ut64 addr, const ut8 *buf, int len, RzAnalysisOpMask mask) {
 	MIPSContext *ctx = (MIPSContext *)analysis->plugin_data;
 
@@ -242,6 +278,9 @@ static int mips_analyze_op(RzAnalysis *analysis, RzAnalysisOp *op, ut64 addr, co
 	if (mask & RZ_ANALYSIS_OP_MASK_IL) {
 		op->il_op = mips_il(&hndl, insn, gpr_size);
 	}
+#if CS_NEXT_VERSION >= 6
+	mips_set_family(hndl, insn, op);
+#endif
 
 	op->id = insn->id;
 	opsize = op->size = insn->size;
@@ -858,7 +897,7 @@ static int mips_analyze_op(RzAnalysis *analysis, RzAnalysisOp *op, ut64 addr, co
 beach:
 	set_opdir(op);
 	if (insn && mask & RZ_ANALYSIS_OP_MASK_OPEX) {
-		opex(&op->opex, hndl, insn);
+		op->opex = mips_opex(hndl, insn);
 	}
 	if (mask & RZ_ANALYSIS_OP_MASK_ESIL) {
 		if (analyze_op_esil(analysis, op, addr, buf, len, &hndl, insn) != 0) {
@@ -896,42 +935,80 @@ static char *mips_get_reg_profile(RzAnalysis *analysis) {
 			"=A3    a3\n"
 			"=R0    v0\n"
 			"=R1    v1\n"
-			"gpr	zero	.32	?	0\n"
-			"gpr	at	.32	4	0\n"
-			"gpr	v0	.32	8	0\n"
-			"gpr	v1	.32	12	0\n"
-			"gpr	a0	.32	16	0\n"
-			"gpr	a1	.32	20	0\n"
-			"gpr	a2	.32	24	0\n"
-			"gpr	a3	.32	28	0\n"
-			"gpr	t0	.32	32	0\n"
-			"gpr	t1	.32	36	0\n"
-			"gpr	t2 	.32	40	0\n"
-			"gpr	t3 	.32	44	0\n"
-			"gpr	t4 	.32	48	0\n"
-			"gpr	t5 	.32	52	0\n"
-			"gpr	t6 	.32	56	0\n"
-			"gpr	t7 	.32	60	0\n"
-			"gpr	s0	.32	64	0\n"
-			"gpr	s1	.32	68	0\n"
-			"gpr	s2	.32	72	0\n"
-			"gpr	s3	.32	76	0\n"
-			"gpr	s4 	.32	80	0\n"
-			"gpr	s5 	.32	84	0\n"
-			"gpr	s6 	.32	88	0\n"
-			"gpr	s7 	.32	92	0\n"
-			"gpr	t8 	.32	96	0\n"
-			"gpr	t9 	.32	100	0\n"
-			"gpr	k0 	.32	104	0\n"
-			"gpr	k1 	.32	108	0\n"
-			"gpr	gp 	.32	112	0\n"
-			"gpr	sp	.32	116	0\n"
-			"gpr	fp	.32	120	0\n"
-			"gpr	ra	.32	124	0\n"
-			"gpr	pc	.32	128	0\n"
-			"gpr	hi	.32	132	0\n"
-			"gpr	lo	.32	136	0\n"
-			"gpr	t	.32	140	0\n";
+			"gpr	zero      .32	?	0\n"
+			"gpr	at        .32	4	0\n"
+			"gpr	v0        .32	8	0\n"
+			"gpr	v1        .32	12	0\n"
+			"gpr	a0        .32	16	0\n"
+			"gpr	a1        .32	20	0\n"
+			"gpr	a2        .32	24	0\n"
+			"gpr	a3        .32	28	0\n"
+			"gpr	t0        .32	32	0\n"
+			"gpr	t1        .32	36	0\n"
+			"gpr	t2        .32	40	0\n"
+			"gpr	t3        .32	44	0\n"
+			"gpr	t4        .32	48	0\n"
+			"gpr	t5        .32	52	0\n"
+			"gpr	t6        .32	56	0\n"
+			"gpr	t7        .32	60	0\n"
+			"gpr	s0        .32	64	0\n"
+			"gpr	s1        .32	68	0\n"
+			"gpr	s2        .32	72	0\n"
+			"gpr	s3        .32	76	0\n"
+			"gpr	s4        .32	80	0\n"
+			"gpr	s5        .32	84	0\n"
+			"gpr	s6        .32	88	0\n"
+			"gpr	s7        .32	92	0\n"
+			"gpr	t8        .32	96	0\n"
+			"gpr	t9        .32	100	0\n"
+			"gpr	k0        .32	104	0\n"
+			"gpr	k1        .32	108	0\n"
+			"gpr	gp        .32	112	0\n"
+			"gpr	sp        .32	116	0\n"
+			"gpr	fp        .32	120	0\n"
+			"gpr	ra        .32	124	0\n"
+			"gpr	lo        .32	128	0\n"
+			"gpr	hi        .32	132	0\n"
+			"gpr	pc        .32	136	0\n"
+			"gpr	badvaddr  .32	140	0\n"
+			"gpr	status    .32	144	0\n"
+			"gpr	cause     .32	148	0\n"
+			"fpu	f0        .32	152	0\n"
+			"fpu	f1        .32	156	0\n"
+			"fpu	f2        .32	160	0\n"
+			"fpu	f3        .32	164	0\n"
+			"fpu	f4        .32	168	0\n"
+			"fpu	f5        .32	172	0\n"
+			"fpu	f6        .32	176	0\n"
+			"fpu	f7        .32	180	0\n"
+			"fpu	f8        .32	184	0\n"
+			"fpu	f9        .32	188	0\n"
+			"fpu	f10       .32	192	0\n"
+			"fpu	f11       .32	196	0\n"
+			"fpu	f12       .32	200	0\n"
+			"fpu	f13       .32	204	0\n"
+			"fpu	f14       .32	208	0\n"
+			"fpu	f15       .32	212	0\n"
+			"fpu	f16       .32	216	0\n"
+			"fpu	f17       .32	220	0\n"
+			"fpu	f18       .32	224	0\n"
+			"fpu	f19       .32	228	0\n"
+			"fpu	f20       .32	232	0\n"
+			"fpu	f21       .32	236	0\n"
+			"fpu	f22       .32	240	0\n"
+			"fpu	f23       .32	244	0\n"
+			"fpu	f24       .32	248	0\n"
+			"fpu	f25       .32	252	0\n"
+			"fpu	f26       .32	256	0\n"
+			"fpu	f27       .32	260	0\n"
+			"fpu	f28       .32	264	0\n"
+			"fpu	f29       .32	268	0\n"
+			"fpu	f30       .32	272	0\n"
+			"fpu	f31       .32	276	0\n"
+			"fpu	fcsr      .32	280	0\n"
+			"fpu	fir       .32	284	0\n"
+			"fpu	restart   .32	288	0\n"
+			"gpr	t         .32	292	0\n";
 		break;
 	case 64:
 		p =
@@ -945,42 +1022,80 @@ static char *mips_get_reg_profile(RzAnalysis *analysis) {
 			"=SN    v0\n"
 			"=R0    v0\n"
 			"=R1    v1\n"
-			"gpr	zero	.64	?	0\n"
-			"gpr	at	.64	8	0\n"
-			"gpr	v0	.64	16	0\n"
-			"gpr	v1	.64	24	0\n"
-			"gpr	a0	.64	32	0\n"
-			"gpr	a1	.64	40	0\n"
-			"gpr	a2	.64	48	0\n"
-			"gpr	a3	.64	56	0\n"
-			"gpr	t0	.64	64	0\n"
-			"gpr	t1	.64	72	0\n"
-			"gpr	t2 	.64	80	0\n"
-			"gpr	t3 	.64	88	0\n"
-			"gpr	t4 	.64	96	0\n"
-			"gpr	t5 	.64	104	0\n"
-			"gpr	t6 	.64	112	0\n"
-			"gpr	t7 	.64	120	0\n"
-			"gpr	s0	.64	128	0\n"
-			"gpr	s1	.64	136	0\n"
-			"gpr	s2	.64	144	0\n"
-			"gpr	s3	.64	152	0\n"
-			"gpr	s4 	.64	160	0\n"
-			"gpr	s5 	.64	168	0\n"
-			"gpr	s6 	.64	176	0\n"
-			"gpr	s7 	.64	184	0\n"
-			"gpr	t8 	.64	192	0\n"
-			"gpr	t9 	.64	200	0\n"
-			"gpr	k0 	.64	208	0\n"
-			"gpr	k1 	.64	216	0\n"
-			"gpr	gp 	.64	224	0\n"
-			"gpr	sp	.64	232	0\n"
-			"gpr	fp	.64	240	0\n"
-			"gpr	ra	.64	248	0\n"
-			"gpr	pc	.64	256	0\n"
-			"gpr	hi	.64	264	0\n"
-			"gpr	lo	.64	272	0\n"
-			"gpr	t	.64	280	0\n";
+			"gpr	zero      .64	?	0\n"
+			"gpr	at        .64	8	0\n"
+			"gpr	v0        .64	16	0\n"
+			"gpr	v1        .64	24	0\n"
+			"gpr	a0        .64	32	0\n"
+			"gpr	a1        .64	40	0\n"
+			"gpr	a2        .64	48	0\n"
+			"gpr	a3        .64	56	0\n"
+			"gpr	t0        .64	64	0\n"
+			"gpr	t1        .64	72	0\n"
+			"gpr	t2        .64	80	0\n"
+			"gpr	t3        .64	88	0\n"
+			"gpr	t4        .64	96	0\n"
+			"gpr	t5        .64	104	0\n"
+			"gpr	t6        .64	112	0\n"
+			"gpr	t7        .64	120	0\n"
+			"gpr	s0        .64	128	0\n"
+			"gpr	s1        .64	136	0\n"
+			"gpr	s2        .64	144	0\n"
+			"gpr	s3        .64	152	0\n"
+			"gpr	s4        .64	160	0\n"
+			"gpr	s5        .64	168	0\n"
+			"gpr	s6        .64	176	0\n"
+			"gpr	s7        .64	184	0\n"
+			"gpr	t8        .64	192	0\n"
+			"gpr	t9        .64	200	0\n"
+			"gpr	k0        .64	208	0\n"
+			"gpr	k1        .64	216	0\n"
+			"gpr	gp        .64	224	0\n"
+			"gpr	sp        .64	232	0\n"
+			"gpr	fp        .64	240	0\n"
+			"gpr	ra        .64	248	0\n"
+			"gpr	lo        .64	256	0\n"
+			"gpr	hi        .64	264	0\n"
+			"gpr	pc        .64	272	0\n"
+			"gpr	badvaddr  .64	280	0\n"
+			"gpr	status    .64	288	0\n"
+			"gpr	cause     .64	296	0\n"
+			"fpu	f0        .64	304	0\n"
+			"fpu	f1        .64	312	0\n"
+			"fpu	f2        .64	320	0\n"
+			"fpu	f3        .64	328	0\n"
+			"fpu	f4        .64	336	0\n"
+			"fpu	f5        .64	344	0\n"
+			"fpu	f6        .64	352	0\n"
+			"fpu	f7        .64	360	0\n"
+			"fpu	f8        .64	368	0\n"
+			"fpu	f9        .64	376	0\n"
+			"fpu	f10       .64	384	0\n"
+			"fpu	f11       .64	392	0\n"
+			"fpu	f12       .64	400	0\n"
+			"fpu	f13       .64	408	0\n"
+			"fpu	f14       .64	416	0\n"
+			"fpu	f15       .64	424	0\n"
+			"fpu	f16       .64	432	0\n"
+			"fpu	f17       .64	440	0\n"
+			"fpu	f18       .64	448	0\n"
+			"fpu	f19       .64	456	0\n"
+			"fpu	f20       .64	464	0\n"
+			"fpu	f21       .64	472	0\n"
+			"fpu	f22       .64	480	0\n"
+			"fpu	f23       .64	488	0\n"
+			"fpu	f24       .64	496	0\n"
+			"fpu	f25       .64	504	0\n"
+			"fpu	f26       .64	512	0\n"
+			"fpu	f27       .64	520	0\n"
+			"fpu	f28       .64	528	0\n"
+			"fpu	f29       .64	536	0\n"
+			"fpu	f30       .64	544	0\n"
+			"fpu	f31       .64	552	0\n"
+			"fpu	fcsr      .32	560	0\n" // 32 bit long
+			"fpu	fir       .32	564	0\n" // 32 bit long
+			"fpu	restart   .64	568	0\n"
+			"gpr	t         .64	576	0\n";
 		break;
 	}
 	return rz_str_dup(p);

@@ -416,7 +416,7 @@ static bool cb_asmcpu(void *user, void *data) {
 		update_asmcpu_options(core, node);
 		/* print verbose help instead of plain option listing */
 		RzCmdStateOutput state = { 0 };
-		rz_cmd_state_output_init(&state, RZ_OUTPUT_MODE_STANDARD);
+		rz_cmd_state_output_init(&state, RZ_OUTPUT_MODE_STANDARD, core);
 		rz_core_asm_cpu_plugin_print(core, &state, rz_config_get(core->config, "asm.arch"));
 		rz_cmd_state_output_print(&state);
 		rz_cmd_state_output_fini(&state);
@@ -425,11 +425,17 @@ static bool cb_asmcpu(void *user, void *data) {
 	rz_asm_set_cpu(core->rasm, node->value);
 	rz_config_set(core->config, "analysis.cpu", node->value);
 
-	char *cpus_dir = rz_path_system(RZ_SDB_ARCH_CPUS);
+	char *cpus_dir = rz_path_system(core->sys_path, RZ_SDB_ARCH_CPUS);
+	if (!cpus_dir) {
+		return false;
+	}
 	rz_platform_profiles_init(core->analysis->arch_target, node->value, rz_config_get(core->config, "asm.arch"), cpus_dir);
 	free(cpus_dir);
 	const char *platform = rz_config_get(core->config, "asm.platform");
-	char *platforms_dir = rz_path_system(RZ_SDB_ARCH_PLATFORMS);
+	char *platforms_dir = rz_path_system(core->sys_path, RZ_SDB_ARCH_PLATFORMS);
+	if (!platforms_dir) {
+		return false;
+	}
 	rz_platform_target_index_init(core->analysis->platform_target, rz_config_get(core->config, "asm.arch"), node->value, platform, platforms_dir);
 	free(platforms_dir);
 
@@ -502,7 +508,7 @@ static bool cb_asmarch(void *user, void *data) {
 		if (strlen(node->value) > 1 && node->value[1] == '?') {
 			/* print more verbose help instead of plain option values */
 			RzCmdStateOutput state = { 0 };
-			rz_cmd_state_output_init(&state, RZ_OUTPUT_MODE_STANDARD);
+			rz_cmd_state_output_init(&state, RZ_OUTPUT_MODE_STANDARD, core);
 			rz_core_asm_plugins_print(core, &state, NULL);
 			rz_cmd_state_output_print(&state);
 			rz_cmd_state_output_fini(&state);
@@ -580,10 +586,17 @@ static bool cb_asmarch(void *user, void *data) {
 		const char *asmcpu = rz_config_get(core->config, "asm.cpu");
 		const char *platform = rz_config_get(core->config, "asm.platform");
 		rz_config_set(core->config, "analysis.cpu", asmcpu);
-		rz_syscall_setup(core->analysis->syscall, node->value, core->analysis->bits, asmcpu, asmos);
+		rz_syscall_setup(core->analysis->syscall, core->sys_path, node->value, core->analysis->bits, asmcpu, asmos);
 		update_syscall_ns(core);
-		char *platforms_dir = rz_path_system(RZ_SDB_ARCH_PLATFORMS);
-		char *cpus_dir = rz_path_system(RZ_SDB_ARCH_CPUS);
+		char *platforms_dir = rz_path_system(core->sys_path, RZ_SDB_ARCH_PLATFORMS);
+		if (!platforms_dir) {
+			return false;
+		}
+		char *cpus_dir = rz_path_system(core->sys_path, RZ_SDB_ARCH_CPUS);
+		if (!cpus_dir) {
+			free(platforms_dir);
+			return false;
+		}
 		rz_platform_target_index_init(core->analysis->platform_target, node->value, asmcpu, platform, platforms_dir);
 		rz_platform_profiles_init(core->analysis->arch_target, asmcpu, node->value, cpus_dir);
 		free(platforms_dir);
@@ -625,8 +638,15 @@ static bool cb_asmarch(void *user, void *data) {
 
 	const char *platform = rz_config_get(core->config, "asm.platform");
 	if (asm_cpu_node) {
-		char *platforms_dir = rz_path_system(RZ_SDB_ARCH_PLATFORMS);
-		char *cpus_dir = rz_path_system(RZ_SDB_ARCH_CPUS);
+		char *platforms_dir = rz_path_system(core->sys_path, RZ_SDB_ARCH_PLATFORMS);
+		if (!platforms_dir) {
+			return false;
+		}
+		char *cpus_dir = rz_path_system(core->sys_path, RZ_SDB_ARCH_CPUS);
+		if (!cpus_dir) {
+			free(platforms_dir);
+			return false;
+		}
 		rz_platform_target_index_init(core->analysis->platform_target, node->value, asm_cpu_node->value, platform, platforms_dir);
 		rz_platform_profiles_init(core->analysis->arch_target, asm_cpu_node->value, node->value, cpus_dir);
 		free(cpus_dir);
@@ -684,7 +704,7 @@ static bool cb_asmbits(void *user, void *data) {
 	const char *asmcpu = rz_config_get(core->config, "asm.cpu");
 	if (core->analysis) {
 		rz_config_set(core->config, "analysis.cpu", asmcpu);
-		if (!rz_syscall_setup(core->analysis->syscall, asmarch, bits, asmcpu, asmos)) {
+		if (!rz_syscall_setup(core->analysis->syscall, core->sys_path, asmarch, bits, asmcpu, asmos)) {
 			// eprintf ("asm.arch: Cannot setup syscall '%s/%s' from '%s'\n",
 			//	node->value, asmos, RZ_LIBDIR"/rizin/"RZ_VERSION"/syscall");
 		}
@@ -776,7 +796,10 @@ static bool cb_asmplatform(void *user, void *data) {
 	}
 	const char *asmcpu = rz_config_get(core->config, "asm.cpu");
 	const char *asmarch = rz_config_get(core->config, "asm.arch");
-	char *platforms_dir = rz_path_system(RZ_SDB_ARCH_PLATFORMS);
+	char *platforms_dir = rz_path_system(core->sys_path, RZ_SDB_ARCH_PLATFORMS);
+	if (!platforms_dir) {
+		return false;
+	}
 	rz_platform_target_index_init(core->analysis->platform_target, asmarch, asmcpu, node->value, platforms_dir);
 	free(platforms_dir);
 	return 1;
@@ -857,7 +880,7 @@ static bool cb_asmos(void *user, void *data) {
 	asmarch = rz_config_node_get(core->config, "asm.arch");
 	if (asmarch) {
 		const char *asmcpu = rz_config_get(core->config, "asm.cpu");
-		rz_syscall_setup(core->analysis->syscall, asmarch->value, core->analysis->bits, asmcpu, node->value);
+		rz_syscall_setup(core->analysis->syscall, core->sys_path, asmarch->value, core->analysis->bits, asmcpu, node->value);
 		update_syscall_ns(core);
 		__setsegoff(core->config, asmarch->value, asmbits);
 	}
@@ -1540,9 +1563,9 @@ static bool cb_dbg_args(void *user, void *data) {
 static bool cb_dbgbackend(void *user, void *data) {
 	RzCore *core = (RzCore *)user;
 	RzConfigNode *node = (RzConfigNode *)data;
-	RzCmdStateOutput state = { 0 };
-	rz_cmd_state_output_init(&state, RZ_OUTPUT_MODE_QUIET);
 	if (!strcmp(node->value, "?")) {
+		RzCmdStateOutput state = { 0 };
+		rz_cmd_state_output_init(&state, RZ_OUTPUT_MODE_QUIET, core);
 		rz_core_debug_plugins_print(core, &state);
 		rz_cmd_state_output_print(&state);
 		rz_cmd_state_output_fini(&state);
@@ -1862,11 +1885,24 @@ static void config_print_node(RzConfig *cfg, RzConfigNode *node, RzCmdStateOutpu
 		}
 		pj_end(pj);
 		break;
-	case RZ_OUTPUT_MODE_LONG:
-		rz_cons_printf("%s = %s %s; %s",
-			node->name, node->value,
-			rz_config_node_is_ro(node) ? "(ro)" : "",
-			node->desc);
+	case RZ_OUTPUT_MODE_LONG: {
+		bool color_enabled = rz_config_get_i(cfg, "scr.color") > 0;
+		char color_name[32], color_value[32], color_meta[32], reset_str[32];
+
+		if (color_enabled) {
+			RzColor color_name_val = rz_cons_pal_get("label");
+			RzColor color_value_val = rz_cons_pal_get("args");
+			RzColor color_meta_val = rz_cons_pal_get("comment");
+			RzColor reset_val = rz_cons_pal_get("help");
+			rz_cons_rgb_str(color_name, sizeof(color_name), &color_name_val);
+			rz_cons_rgb_str(color_value, sizeof(color_value), &color_value_val);
+			rz_cons_rgb_str(color_meta, sizeof(color_meta), &color_meta_val);
+			rz_cons_rgb_str(reset_str, sizeof(reset_str), &reset_val);
+		} else {
+			color_name[0] = color_value[0] = color_meta[0] = reset_str[0] = '\0';
+		}
+		const char *ro_str = rz_config_node_is_ro(node) ? "(ro)" : "";
+		rz_cons_printf("%s%20s = %s%s %s%s; %s%s", color_name, node->name, color_value, node->value, color_meta, ro_str, reset_str, node->desc);
 		if (!rz_list_empty(node->options)) {
 			isFirst = true;
 			rz_cons_printf(" [");
@@ -1882,16 +1918,29 @@ static void config_print_node(RzConfig *cfg, RzConfigNode *node, RzCmdStateOutpu
 		}
 		rz_cons_println("");
 		break;
+	}
 	case RZ_OUTPUT_MODE_QUIET:
 		rz_cons_printf("%s=%s\n", node->name, node->value);
 		break;
-	case RZ_OUTPUT_MODE_RIZIN:
-		es = rz_cmd_escape_arg(node->value, RZ_CMD_ESCAPE_ONE_ARG);
-		rz_cons_printf("e %s=%s\n", node->name, es);
-		free(es);
+	case RZ_OUTPUT_MODE_STANDARD: {
+		bool color_enabled = rz_config_get_i(cfg, "scr.color") > 0;
+		char color_str[32], reset_str[32];
+
+		if (color_enabled) {
+			RzColor color_val = rz_cons_pal_get("label");
+			RzColor reset_val = rz_cons_pal_get("help");
+			rz_cons_rgb_str(color_str, sizeof(color_str), &color_val);
+			rz_cons_rgb_str(reset_str, sizeof(reset_str), &reset_val);
+		} else {
+			color_str[0] = reset_str[0] = '\0';
+		}
+
+		rz_cons_printf("%s%20s: %s%s\n", color_str, node->name, reset_str, node->desc ? node->desc : "");
 		break;
-	case RZ_OUTPUT_MODE_STANDARD:
-		rz_cons_printf("%20s: %s\n", node->name,
+	}
+	case RZ_OUTPUT_MODE_STR_BUF:
+		rz_strbuf_appendf(state->d.sbuf, "%20s: %10s - %s\n", node->name,
+			rz_config_node_type(node),
 			node->desc ? node->desc : "");
 		break;
 	default:
@@ -2568,13 +2617,6 @@ static bool cb_binhashesdefault(void *user, void *data) {
 	return true;
 }
 
-static bool cb_debase64(void *user, void *data) {
-	RzCore *core = (RzCore *)user;
-	RzConfigNode *node = (RzConfigNode *)data;
-	core->bin->debase64 = node->i_value;
-	return true;
-}
-
 static bool cb_binstrings(void *user, void *data) {
 	const ut32 req = RZ_BIN_REQ_STRINGS;
 	RzCore *core = (RzCore *)user;
@@ -2996,6 +3038,16 @@ static bool cb_flirt(void *user, void *data) {
 	return true;
 }
 
+static bool rzil_halt_on_exec(void *user, void *data) {
+	rz_return_val_if_fail(data, false);
+	RzConfigNode *node = (RzConfigNode *)data;
+	if (*node->value == '?') {
+		print_node_options(node);
+		return false;
+	}
+	return true;
+}
+
 RZ_API int rz_core_config_init(RzCore *core) {
 	int i;
 	char buf[128], *p, *tmpdir;
@@ -3009,10 +3061,12 @@ RZ_API int rz_core_config_init(RzCore *core) {
 	{
 		char *pfx = rz_sys_getenv("RZ_PREFIX");
 		if (!pfx) {
-			pfx = rz_path_prefix(NULL);
+			const char *pfx_const = rz_path_prefix(core->sys_path);
+			SETCB("dir.prefix", pfx_const, NULL, "Default prefix rizin was compiled for");
+		} else {
+			SETCB("dir.prefix", pfx, NULL, "Default prefix rizin was compiled for");
+			free(pfx);
 		}
-		SETCB("dir.prefix", pfx, NULL, "Default prefix rizin was compiled for");
-		free(pfx);
 	}
 #if __ANDROID__
 	{ // use dir.home and also adjust check for permissions in directory before choosing a home
@@ -3341,6 +3395,7 @@ RZ_API int rz_core_config_init(RzCore *core) {
 	SETCB("bin.usextr", "true", &cb_usextr, "Use extract plugins when loading files");
 	SETCB("bin.str.purge", "", &cb_strpurge, "Purge strings (e bin.str.purge=? provides more detail)");
 	SETBPREF("bin.b64str", "false", "Try to debase64 the strings");
+	SETBPREF("bin.show.blocks", "true", "When true, appends the block type information to the string.");
 	SETCB("bin.at", "false", &cb_binat, "RzBin.cur depends on RzCore.offset");
 	SETBPREF("bin.libs", "false", "Try to load libraries after loading main binary");
 	n = NODECB("bin.str.filter", "", &cb_strfilter);
@@ -3367,10 +3422,9 @@ RZ_API int rz_core_config_init(RzCore *core) {
 	SETBPREF("bin.relocs", "true", "Load relocs information at startup if available");
 	SETCB("bin.prefix", "", &cb_binprefix, "Prefix all symbols/sections/relocs with a specific string");
 	SETCB("bin.strings", "true", &cb_binstrings, "Load strings from rbin on startup");
-	SETCB("bin.debase64", "false", &cb_debase64, "Try to debase64 all strings");
 	SETBPREF("bin.classes", "true", "Load classes from rbin on startup");
 	SETCB("bin.verbose", "false", &cb_binverbose, "Show RzBin warnings when loading binaries");
-	SETCB("bin.hashes.default", "md5,sha1,sha256,crc32,entropy", &cb_binhashesdefault, "Select hash algorithms");
+	SETCB("bin.hashes.default", "md5,sha1,sha256,crc32,entropy,temperature", &cb_binhashesdefault, "Select hash algorithms");
 
 	/* prj */
 	SETPREF("prj.file", "", "Path of the currently opened project");
@@ -3443,10 +3497,10 @@ RZ_API int rz_core_config_init(RzCore *core) {
 	/* dir */
 	SETI("dir.depth", 10, "Maximum depth when searching recursively for files");
 	{
-		char *path = rz_path_system(RZ_SDB_MAGIC);
+		char *path = rz_path_system(core->sys_path, RZ_SDB_MAGIC);
 		SETPREF("dir.magic", path, "Path to rz_magic files");
 		free(path);
-		path = rz_path_system(RZ_PLUGINS);
+		path = rz_path_system(core->sys_path, RZ_PLUGINS);
 		SETPREF("dir.plugins", path, "Path to plugin files to be loaded at startup");
 		free(path);
 	}
@@ -3611,7 +3665,7 @@ RZ_API int rz_core_config_init(RzCore *core) {
 #if __ANDROID__
 	SETPREF("http.root", "/data/data/org.rizin.rizininstaller/www", "http root directory");
 #else
-	char *wwwroot = rz_path_system(RZ_WWWROOT);
+	char *wwwroot = rz_path_system(core->sys_path, RZ_WWWROOT);
 	SETPREF("http.root", wwwroot, "http root directory");
 	free(wwwroot);
 #endif
@@ -3647,7 +3701,6 @@ RZ_API int rz_core_config_init(RzCore *core) {
 	SETI("graph.layout", 0, "Graph layout (0=vertical, 1=horizontal)");
 	SETI("graph.linemode", 1, "Graph edges (0=diagonal, 1=square)");
 	SETPREF("graph.font", "Courier", "Font for dot graphs");
-	SETBPREF("graph.offset", "false", "Show offsets in graphs");
 	SETBPREF("graph.bytes", "false", "Show opcode bytes in graphs");
 	SETI("graph.from", UT64_MAX, "Lower bound address when drawing global graphs");
 	SETI("graph.to", UT64_MAX, "Upper bound address when drawing global graphs");
@@ -3732,6 +3785,7 @@ RZ_API int rz_core_config_init(RzCore *core) {
 	SETBPREF("scr.prompt.flag.only", "false", "Show the flag name only in the prompt");
 	SETBPREF("scr.prompt.sect", "false", "Show section name in the prompt");
 	SETCB("scr.hist.block", "true", &cb_scr_histblock, "Use blocks for histogram");
+	SETBPREF("scr.hist.ruler", "true", "Show histogram ruler");
 	SETCB("scr.prompt", "true", &cb_scrprompt, "Show user prompt (used by rizin -q)");
 	SETCB("scr.tee", "", &cb_teefile, "Pipe output to file of this name");
 	SETPREF("scr.seek", "", "Seek to the specified address on startup");
@@ -3767,7 +3821,7 @@ RZ_API int rz_core_config_init(RzCore *core) {
 	/* search */
 	SETCB("search.contiguous", "true", &cb_contiguous, "Accept contiguous/adjacent search hits");
 	SETICB("search.align", 1, &cb_searchalign, "Only catch aligned search hits");
-	SETI("search.chunk", 0, "Chunk size for /+ (default size is asm.bits/8");
+	SETI("search.chunk", 0, "Chunk size for /+ (default size is asm.bits/8)");
 	SETI("search.esilcombo", 8, "Stop search after N consecutive hits");
 	SETI("search.distance", 0, "Search string distance");
 	SETBPREF("search.flags", "true", "All search results are flagged, otherwise only printed");
@@ -3796,7 +3850,7 @@ RZ_API int rz_core_config_init(RzCore *core) {
 	SETICB("search.str.min_length", RZ_BIN_STRING_SEARCH_MIN_STRING, &cb_search_str_min_length, "Smallest string length (in number of characters).");
 	SETICB("search.str.max_length", RZ_BIN_STRING_SEARCH_BUFFER_SIZE, &cb_search_str_max_length, "Maximum string length (in number of characters).");
 	SETICB("search.str.max_region_size", RZ_BIN_STRING_SEARCH_MAX_REGION_SIZE, &cb_search_str_max_region_size, "Maximum allowable size for the string search interval between two memory regions.");
-	SETICB("search.str.raw_alignment", RZ_BIN_STRING_SEARCH_RAW_FILE_ALIGNMENT, &cb_search_str_raw_alignment, "Memory sector alignment used for the raw string search (RzBin only. Use search.align for /z).");
+	SETICB("search.str.raw_alignment", RZ_BIN_STRING_SEARCH_RAW_FILE_ALIGNMENT, &cb_search_str_raw_alignment, "Memory search interval alignment used for the raw string search (RzBin only. Use search.align for /z).");
 	SETICB("search.str.check_ascii_freq", RZ_BIN_STRING_SEARCH_CHECK_ASCII_FREQ, &cb_search_str_check_ascii_freq, "If true, perform check on ASCII frequencies when looking for false positives during string search");
 
 	SETICB("search.align", 1, &cb_searchalign, "Address alignment (searches only if 'address % search.align == 0').");
@@ -3889,6 +3943,9 @@ RZ_API int rz_core_config_init(RzCore *core) {
 	/* RzIL config */
 	SETB("rzil.step.events.read", false, "enables/disables printing aezse read event");
 	SETB("rzil.step.events.write", true, "enables/disables printing aezse write event");
+	n = NODECB("rzil.step.events.halt_on_exc", "div0,fp_invalid_op", &rzil_halt_on_exec);
+	SETDESC(n, "Enables/disable exceptions the VM should halt if reached.");
+	SETOPTIONS(n, "div0", "fp_div0", "fp_inexact", "fp_underflow", "fp_overflow", "fp_invalid_op", "none", "all", NULL);
 
 	/* FLIRT config */
 	SETBPREF("flirt.sig.library", RZ_FLIRT_LIBRARY_NAME_DFL, "FLIRT library name for sig format");

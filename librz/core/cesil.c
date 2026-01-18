@@ -187,7 +187,7 @@ repeat:
 			RzAnalysisOp op2;
 			// emulate only 1 instruction
 			rz_analysis_esil_set_pc(esil, naddr);
-			(void)rz_io_read_at(core->io, naddr, code2, sizeof(code2));
+			(void)rz_io_read_at_mapped(core->io, naddr, code2, sizeof(code2));
 			// TODO: sometimes this is dupe
 			rz_analysis_op_init(&op2);
 			ret = rz_analysis_op(core->analysis, &op2, naddr, code2, sizeof(code2), RZ_ANALYSIS_OP_MASK_ESIL | RZ_ANALYSIS_OP_MASK_HINT);
@@ -353,9 +353,6 @@ RZ_IPI void rz_core_debug_esil_watch_print(RzDebug *dbg, RzCmdStateOutput *state
 			break;
 		case RZ_OUTPUT_MODE_STANDARD:
 			rz_cons_printf("%s %c %s\n", rz_str_rwx_i(ew->rwx), ew->dev, ew->expr);
-			break;
-		case RZ_OUTPUT_MODE_RIZIN:
-			rz_cons_printf("de %s %c %s\n", rz_str_rwx_i(ew->rwx), ew->dev, ew->expr);
 			break;
 		default:
 			rz_warn_if_reached();

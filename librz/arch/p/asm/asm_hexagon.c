@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2021 Rot127 <unisono@quyllur.org>
+// SPDX-FileCopyrightText: 2021 Rot127 <rot127@posteo.com>
 // SPDX-License-Identifier: LGPL-3.0-only
 
 // LLVM commit: b6f51787f6c8e77143f0aef6b58ddc7c55741d5c
@@ -77,7 +77,7 @@ static RZ_OWN RzPVector /*<RzAsmTokenPattern *>*/ *get_token_patterns() {
 	pat = RZ_NEW0(RzAsmTokenPattern);
 	pat->type = RZ_ASM_TOKEN_OPERATOR;
 	pat->pattern = rz_str_dup(
-		"[+*&+?=!^\\/|-~]{1,2}" // +,-,=,],[, ! (not the packet prefix)
+		"[+*&+?=!^\\/|~\\-]{1,2}" // +,-,=,],[, ! (not the packet prefix)
 	);
 	rz_pvector_push(pvec, pat);
 
@@ -179,7 +179,7 @@ static int disassemble(RzAsm *a, RzAsmOp *op, const ut8 *buf, int l) {
 	ut32 addr = (ut32)a->pc;
 	HexReversedOpcode rev = { .action = HEXAGON_DISAS, .ana_op = NULL, .asm_op = op, .state = NULL, .pkt_fully_decoded = false, .bytes_buf = buf, .bytes_buf_len = l };
 	hexagon_reverse_opcode(&rev, addr, a, NULL);
-	return HEX_INSN_SIZE;
+	return op->size;
 }
 
 RzAsmPlugin rz_asm_plugin_hexagon = {

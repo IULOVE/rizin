@@ -586,8 +586,9 @@ static ut64 get_base_from_maps(RzCore *core, const char *file) {
 	ut64 b = 0LL;
 
 	rz_debug_map_sync(core->dbg); // update process memory maps
+	// Find the base address of the process,usually the first map entry with at least read permission, this is set to bin.baddr.
 	rz_list_foreach (core->dbg->maps, iter, map) {
-		if ((map->perm & 5) == 5) {
+		if (map->perm & RZ_PERM_R) {
 			// TODO: make this more flexible
 			// XXX - why "copy/" here?
 			if (map->name && strstr(map->name, "copy/")) {
@@ -604,8 +605,9 @@ static ut64 get_base_from_maps(RzCore *core, const char *file) {
 		}
 	}
 	// fallback resolution copied from cmd_debug.c:rz_debug_get_baddr
+	// Find the base address of the process,usually the first map entry with at least read permission, this is set to bin.baddr.
 	rz_list_foreach (core->dbg->maps, iter, map) {
-		if (map->perm == 5) { // r-x
+		if (map->perm & RZ_PERM_R) { // r--
 			return map->addr;
 		}
 	}
@@ -768,7 +770,7 @@ static bool try_loadlib(RzCore *core, const char *lib, ut64 addr) {
 
 RZ_API bool rz_core_file_loadlib(RzCore *core, const char *lib, ut64 libaddr) {
 	const char *dirlibs = rz_config_get(core->config, "dir.libs");
-	char *libdir = rz_path_libdir();
+	char *libdir = rz_path_libdir(core->sys_path);
 	if (!dirlibs || !*dirlibs) {
 		dirlibs = "." RZ_SYS_DIR;
 	}
@@ -1159,7 +1161,7 @@ RZ_API RZ_BORROW RzCoreFile *rz_core_file_open_many(RZ_NONNULL RzCore *r, RZ_NUL
 	}
 
 	rz_list_free(list_fds);
-	return rz_list_first(r->files);
+	return rz_list_first_val(r->files);
 }
 
 /**
@@ -1227,7 +1229,7 @@ RZ_API RZ_BORROW RzCoreFile *rz_core_file_open(RZ_NONNULL RzCore *r, RZ_NONNULL 
 	r->file = fh;
 	rz_io_use_fd(r->io, fd->fd);
 
-	if (!rz_list_find_ptr(r->files, fh)) {
+	if (!rz_list_find_val(r->files, fh)) {
 		rz_list_append(r->files, fh);
 	}
 	if (rz_config_get_b(r->config, "cfg.debug")) {
@@ -1270,7 +1272,7 @@ RZ_API bool rz_core_file_malloc_copy_chunk(RzCore *core, size_t len, ut64 offset
 	if (!data) {
 		return false;
 	}
-	if (!rz_io_read_at(core->io, offset, data, len)) {
+	if (!rz_io_read_at_mapped(core->io, offset, data, len)) {
 		RZ_LOG_ERROR("Cannot read %zu bytes from offset 0x%" PFMT64x ".\n", len, offset);
 		goto err;
 	}
@@ -1329,7 +1331,7 @@ RZ_IPI void rz_core_file_bin_file_deleted(RzCore *core, RzBinFile *bf) {
 RZ_API void rz_core_file_close(RzCoreFile *fh) {
 	rz_return_if_fail(fh && fh->core);
 	RzCore *r = fh->core;
-	RzListIter *fh_it = rz_list_find_ptr(r->files, fh);
+	RzListIter *fh_it = rz_list_find_val(r->files, fh);
 	rz_return_if_fail(fh_it);
 	RzIODesc *desc = rz_io_desc_get(r->io, fh->fd);
 	if (desc) {
@@ -1404,8 +1406,6 @@ RZ_API bool rz_core_file_print(RzCore *core, RzOutputMode mode) {
 	RzCoreFile *f;
 	RzIODesc *desc;
 	ut64 from;
-	RzListIter *it;
-	RzBinFile *bf;
 	RzListIter *iter;
 	PJ *pj = NULL;
 	if (mode == RZ_OUTPUT_MODE_JSON) {
@@ -1434,23 +1434,6 @@ RZ_API bool rz_core_file_print(RzCore *core, RzOutputMode mode) {
 			pj_end(pj);
 			break;
 		}
-		case RZ_OUTPUT_MODE_RIZIN:
-			// TODO: use a getter
-			{
-				bool fileHaveBin = false;
-				char *absfile = rz_file_abspath(desc->uri);
-				rz_list_foreach (core->bin->binfiles, it, bf) {
-					if (bf->fd == f->fd) {
-						rz_cons_printf("o %s 0x%" PFMT64x "\n", absfile, (ut64)from);
-						fileHaveBin = true;
-					}
-				}
-				if (!fileHaveBin && !strstr(absfile, "://")) {
-					rz_cons_printf("o %s 0x%" PFMT64x "\n", absfile, (ut64)from);
-				}
-				free(absfile);
-			}
-			break;
 		default: {
 			ut64 sz = rz_io_desc_size(desc);
 			const char *fmt;
@@ -1483,7 +1466,8 @@ RZ_API bool rz_core_file_bin_raise(RzCore *core, ut32 bfid) {
 	RzBinFile *bf = rz_list_get_n(bin->binfiles, bfid);
 	bool res = false;
 	if (bf) {
-		res = rz_bin_file_set_cur_binfile(bin, bf);
+		res = rz_bin_file_set_obj(bf, bf->o);
+		res &= rz_bin_set_cur_binfile(bin, bf);
 		if (res) {
 			rz_io_use_fd(core->io, bf->fd);
 		}
@@ -1542,7 +1526,7 @@ RZ_API bool rz_core_file_close_fd(RzCore *core, int fd) {
 	RzListIter *iter;
 	if (fd == -1) {
 		while (!rz_list_empty(core->files)) {
-			rz_core_file_close(rz_list_first(core->files));
+			rz_core_file_close(rz_list_first_val(core->files));
 		}
 		return true;
 	}

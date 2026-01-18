@@ -16,7 +16,9 @@ echo --
 EOF
 EXPECT=<<EOF
 rcall
+type:
 call
+type:
 0x00000000 4 bl 0x4e3f84
 --
 --
@@ -101,7 +103,6 @@ EOF
 EXPECT=<<EOF
 address: 0x100007f10
 opcode: irg x8, sp, x8
-esilcost: 0
 disasm: irg x8, sp, x8
 pseudo: asm("irg x8, sp, x8")
 mnemonic: irg
@@ -114,11 +115,18 @@ size: 4
 sign: false
 type: mov
 cycles: 0
+opex:
+  operands:
+    - type: "reg"
+      value: "x8"
+    - type: "reg"
+      value: "sp"
+    - type: "reg"
+      value: "x8"
 family: sec
 --
 address: 0x100007f14
 opcode: addg x9, x8, 0x20, 0
-esilcost: 0
 disasm: addg x9, x8, 0x20, 0
 pseudo: asm("addg x9, x8, 0x20, 0")
 mnemonic: addg
@@ -131,6 +139,16 @@ size: 4
 sign: false
 type: add
 cycles: 0
+opex:
+  operands:
+    - type: "reg"
+      value: "x9"
+    - type: "reg"
+      value: "x8"
+    - type: "imm"
+      value: 32
+    - type: "imm"
+      value: 0
 family: sec
 EOF
 RUN
@@ -149,7 +167,6 @@ EOF
 EXPECT=<<EOF
 address: 0x0
 opcode: addg x12, x8, 0x200, 2
-esilcost: 0
 disasm: addg x12, x8, 0x200, 2
 pseudo: asm("addg x12, x8, 0x200, 2")
 mnemonic: addg
@@ -162,11 +179,20 @@ size: 4
 sign: false
 type: add
 cycles: 0
+opex:
+  operands:
+    - type: "reg"
+      value: "x12"
+    - type: "reg"
+      value: "x8"
+    - type: "imm"
+      value: 512
+    - type: "imm"
+      value: 2
 family: sec
 ---
 address: 0x4
 opcode: addg x9, x8, 0x20, 0
-esilcost: 0
 disasm: addg x9, x8, 0x20, 0
 pseudo: asm("addg x9, x8, 0x20, 0")
 mnemonic: addg
@@ -179,11 +205,20 @@ size: 4
 sign: false
 type: add
 cycles: 0
+opex:
+  operands:
+    - type: "reg"
+      value: "x9"
+    - type: "reg"
+      value: "x8"
+    - type: "imm"
+      value: 32
+    - type: "imm"
+      value: 0
 family: sec
 ---
 address: 0x8
 opcode: irg x8, sp, x8
-esilcost: 0
 disasm: irg x8, sp, x8
 pseudo: asm("irg x8, sp, x8")
 mnemonic: irg
@@ -196,6 +231,14 @@ size: 4
 sign: false
 type: mov
 cycles: 0
+opex:
+  operands:
+    - type: "reg"
+      value: "x8"
+    - type: "reg"
+      value: "sp"
+    - type: "reg"
+      value: "x8"
 family: sec
 EOF
 RUN

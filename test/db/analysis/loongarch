@@ -40,6 +40,7 @@ iI~bits
 aaa
 pdf
 pdf @ fcn.00010208
+ao @ 0x00007538
 EOF
 EXPECT=<<EOF
 arch     loongarch
@@ -120,7 +121,7 @@ bits     64
 |           0x0001029c      jirl  ra, t0, 0
 |           0x000102a0      ld.d  t1, sp, 8
 |           0x000102a4      ldptr.d t0, s1, 0
-|       ,=< 0x000102a8      bne   t1, t0, 0x1c
+|       ,=< 0x000102a8      bne   t1, t0, 0x102c4
 |       |   0x000102ac      ld.d  ra, sp, 0x28
 |       |   0x000102b0      ld.d  s0, sp, 0x20
 |       |   0x000102b4      ld.d  s1, sp, 0x18
@@ -130,5 +131,26 @@ bits     64
 |       `-> 0x000102c4      pcalau12i t0, 0x24
 |           0x000102c8      ld.d  t0, t0, -0x4a8
 \           0x000102cc      jirl  ra, t0, 0
+address: 0x7538
+opcode: pcalau12i ra, -3
+disasm: pcalau12i ra, -3
+mnemonic: pcalau12i
+mask: ffffffff
+prefix: 0
+id: 397
+bytes: a1ffff1b
+val: 0xffffffffffff5ac8
+refptr: 0
+size: 4
+sign: false
+type: lea
+cycles: 0
+opex:
+  operands:
+    - type: "reg"
+      value: "ra"
+    - type: "imm"
+      value: -3
+family: cpu
 EOF
 RUN

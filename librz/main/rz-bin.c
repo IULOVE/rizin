@@ -42,9 +42,9 @@ static bool add_footer(RzCmdStateOutput *main_state, RzCmdStateOutput *state) {
 	return true;
 }
 
-static RzCmdStateOutput *add_header(RzCmdStateOutput *main_state, RzOutputMode mode, const char *header) {
+static RzCmdStateOutput *add_header(RzCmdStateOutput *main_state, RzOutputMode mode, const char *header, RzCore *core) {
 	RzCmdStateOutput *state = RZ_NEW(RzCmdStateOutput);
-	rz_cmd_state_output_init(state, mode);
+	rz_cmd_state_output_init(state, mode, core);
 	if (mode == RZ_OUTPUT_MODE_TABLE || mode == RZ_OUTPUT_MODE_STANDARD) {
 		rz_cons_printf("[%c%s]\n", toupper(header[0]), header + 1);
 	} else if (mode == RZ_OUTPUT_MODE_JSON) {
@@ -68,8 +68,6 @@ static RzOutputMode rad2outputmode(int rad) {
 		return RZ_OUTPUT_MODE_QUIET;
 	case RZ_MODE_SIMPLEST:
 		return RZ_OUTPUT_MODE_QUIETEST;
-	case RZ_MODE_RIZINCMD:
-		return RZ_OUTPUT_MODE_RIZIN;
 	case RZ_MODE_PRINT:
 	default:
 		return RZ_OUTPUT_MODE_STANDARD;
@@ -158,39 +156,39 @@ static int rzbin_show_help(int v) {
 	if (v) {
 		const char *options[] = {
 			// clang-format off
-			"-@",           "[addr]",       "Show section, symbol, or import at the given address",
+			"-@",           "addr",         "Show section, symbol, or import at the given address",
 			"-A",           "",             "List sub-binaries and their arch-bits pairs",
-			"-a",           "[arch]",       "Set arch (x86, arm, .. or <arch>_<bits>)",
-			"-b",           "[bits]",       "Set bits (32, 64 ...)",
-			"-B",           "[addr]",       "Override base address (pie bins)",
+			"-a",           "arch",         "Set arch (x86, arm, .. or <arch>_<bits>)",
+			"-b",           "bits",         "Set bits (32, 64 ...)",
+			"-B",           "addr",         "Override base address (pie bins)",
 			"-c",           "",             "List classes",
 			"-cc",          "",             "List classes in header format",
-			"-C",           "[fmt:C:D]",    "Create [elf,mach0,pe] with Code and Data hexpairs (see -a)",
+			"-C",           "fmt:C:D",      "Create [elf,mach0,pe] with Code and Data hexpairs (see -a)",
 			"-d",           "",             "Show debug/dwarf information",
 			"-dd",          "",             "Load debug/dwarf information from debuginfod server",
-			"-D",           "lang name",    "Demangle symbol name (-D all for bin.demangle=true)z",
+			"-D",           "lang name",    "Demangle symbol name (-D all for bin.demangle=true)",
 			"-e",           "",             "Entrypoint",
 			"-ee",          "",             "Constructor/destructor entrypoints",
 			"-E",           "",             "Globally exportable symbols",
-			"-f",           "[str]",        "Select sub-bin named str",
-			"-F",           "[binfmt]",     "Force to use that bin plugin (ignore header check)",
+			"-f",           "mach",         "Select sub-binary for the machine [mach].",
+			"-F",           "binfmt",       "Force to use that bin plugin (ignore header check)",
 			"-g",           "",             "Same as -SMZIHVResizcld -SS -SSS -ee (show all info)",
-			"-G",           "[addr]",       "Load address . offset to header",
+			"-G",           "addr",         "Load address . offset to header",
 			"-h",           "",             "Show this help",
 			"-H",           "",             "Header fields",
 			"-i",           "",             "Import (symbols imported from libraries)",
 			"-I",           "",             "Binary info",
 			"-j",           "",             "Output in JSON",
-			"-k",           "[sdb-query]",  "Run sdb query. for example: '*'",
-			"-K",           "[algo]",       "Calculate checksums (md5, sha1, ..)",
+			"-k",           "sdb-query",    "Run sdb query. for example: '*'",
+			"-K",           "algo",         "Calculate checksums (md5, sha1, ..)",
 			"-l",           "",             "Linked libraries",
 			"-L",           "[plugin]",     "List supported bin plugins or plugin details",
-			"-m",           "[addr]",       "Show source line at addr",
+			"-m",           "addr",         "Show source line at addr",
 			"-M",           "",             "Main (show address of main symbol)",
-			"-n",           "[str]",        "Show section, symbol or import named str",
-			"-N",           "[min:max]",    "Force min:max number of chars per string (see -z and -zz)",
-			"-o",           "[str]",        "Output file/folder for write operations (out by default)",
-			"-O",           "[str]",        "Write/extract operations (-O help)",
+			"-n",           "str",          "Show section, symbol or import named str",
+			"-N",           "min:max",      "Force min:max number of chars per string (see -z and -zz)",
+			"-o",           "str",          "Output file/folder for write operations (out by default)",
+			"-O",           "str",          "Write/extract operations (-O help)",
 			"-p",           "",             "Show physical addresses",
 			"-P",           "",             "Show debug/pdb information",
 			"-PP",          "",             "Download pdb file for binary",
@@ -210,33 +208,18 @@ static int rzbin_show_help(int v) {
 			"-V",           "",             "Show binary version information",
 			"-w",           "",             "Display try/catch blocks",
 			"-x",           "",             "Extract bins contained in file",
-			"-X",           "[fmt] [f] ..", "Package in fat or zip the given files and bins contained in file",
-			"-Y",           "[fw file]",    "Calculate all the possibles base address candidates of a firmware bin",
+			"-Y",           "",             "Calculate all the possibles base address candidates of a firmware bin",
 			"-z",           "",             "Show strings (from data section)",
 			"-zz",          "",             "Show strings (from raw strings from bin)",
 			"-zzz",         "",             "Dump raw strings to stdout (for huge files)",
 			"-Z",           "",             "Guess size of binary program",
 			// clang-format on
 		};
-		size_t maxOptionAndArgLength = 0;
-		for (int i = 0; i < sizeof(options) / sizeof(options[0]); i += 3) {
-			size_t optionLength = strlen(options[i]);
-			size_t argLength = strlen(options[i + 1]);
-			size_t totalLength = optionLength + argLength;
-			if (totalLength > maxOptionAndArgLength) {
-				maxOptionAndArgLength = totalLength;
-			}
-		}
-		for (int i = 0; i < sizeof(options) / sizeof(options[0]); i += 3) {
-			if (i + 1 < sizeof(options) / sizeof(options[0])) {
-				rz_print_colored_help_option(options[i], options[i + 1], options[i + 2], maxOptionAndArgLength);
-			}
-		}
+		rz_print_colored_help(options, RZ_ARRAY_SIZE(options), false);
 	}
 	if (v) {
 		printf("Environment:\n"
 		       " RZ_BIN_CODESIGN_VERBOSE:                               # make code signatures verbose\n"
-		       " RZ_BIN_DEBASE64:         e bin.debase64                # try to debase64 all strings\n"
 		       " RZ_BIN_DEBUGINFOD_URLS:  e bin.dbginfo.debuginfod_urls # use alternative debuginfod server\n"
 		       " RZ_BIN_DEMANGLE=0:       e bin.demangle                # do not demangle symbols\n"
 		       " RZ_BIN_LANG:             e bin.lang                    # assume lang for demangling\n"
@@ -554,7 +537,7 @@ static int rzbin_do_operation(RzBin *bin, const char *op, int rad, const char *o
 					.baseaddr = UT64_MAX,
 					.loadaddr = rz_bin_get_laddr(bin)
 				};
-				if (xtr_data && !xtr_data->loaded && !rz_bin_file_object_new_from_xtr_data(bin, cur, &obj_opts, xtr_data)) {
+				if (xtr_data && !xtr_data->loaded && !rz_bin_file_set_xtr_data_as_current_obj(bin, cur, &obj_opts, xtr_data)) {
 					break;
 				}
 			}
@@ -638,12 +621,12 @@ static void __listPlugins(RzBin *bin, const char *plugin_name, PJ *pj, int rad) 
 	RzCmdStateOutput state = { 0 };
 	if (rad == RZ_MODE_JSON) {
 		format = 'j';
-		rz_cmd_state_output_init(&state, RZ_OUTPUT_MODE_JSON);
+		rz_cmd_state_output_init(&state, RZ_OUTPUT_MODE_JSON, NULL);
 	} else if (rad) {
 		format = 'q';
-		rz_cmd_state_output_init(&state, RZ_OUTPUT_MODE_QUIET);
+		rz_cmd_state_output_init(&state, RZ_OUTPUT_MODE_QUIET, NULL);
 	} else {
-		rz_cmd_state_output_init(&state, RZ_OUTPUT_MODE_STANDARD);
+		rz_cmd_state_output_init(&state, RZ_OUTPUT_MODE_STANDARD, NULL);
 	}
 	bin->cb_printf = (PrintfCallback)printf;
 	if (plugin_name) {
@@ -679,7 +662,6 @@ static void print_string(RzBinFile *bf, RzBinString *string, PJ *pj, int mode) {
 		pj_o(pj);
 		pj_kn(pj, "vaddr", vaddr);
 		pj_kn(pj, "paddr", string->paddr);
-		pj_kn(pj, "ordinal", string->ordinal);
 		pj_kn(pj, "size", string->size);
 		pj_kn(pj, "length", string->length);
 		pj_ks(pj, "section", section_name);
@@ -694,8 +676,8 @@ static void print_string(RzBinFile *bf, RzBinString *string, PJ *pj, int mode) {
 		printf("0x%" PFMT64x " %u %u %s\n", vaddr, string->size, string->length, string->string);
 		break;
 	case RZ_MODE_PRINT:
-		printf("%03u 0x%08" PFMT64x " 0x%08" PFMT64x " %u %u (%s) %s %s\n",
-			string->ordinal, string->paddr, vaddr,
+		printf("0x%08" PFMT64x " 0x%08" PFMT64x " %" PFMT32u " %" PFMT32u " (%s) %s %s\n",
+			string->paddr, vaddr,
 			string->length, string->size,
 			section_name, type_string, string->string);
 		break;
@@ -718,7 +700,7 @@ RZ_API int rz_main_rz_bin(int argc, const char **argv) {
 	int c, bits = 0, actions = 0;
 	char *create = NULL;
 	ut64 action = RZ_BIN_REQ_UNK;
-	char *tmp, *ptr, *arch_name = NULL;
+	char *tmp, *ptr, *machine = NULL;
 	const char *arch = NULL;
 	const char *forcebin = NULL;
 	const char *chksum = NULL;
@@ -736,7 +718,7 @@ RZ_API int rz_main_rz_bin(int argc, const char **argv) {
 	bin = core.bin;
 	if (!(tmp = rz_sys_getenv("RZ_NOPLUGINS"))) {
 		char *homeplugindir = rz_path_home_prefix(RZ_PLUGINS);
-		char *plugindir = rz_path_system(RZ_PLUGINS);
+		char *plugindir = rz_path_system(core.sys_path, RZ_PLUGINS);
 		char *extraplugindir = rz_path_extra(RZ_PLUGINS);
 		RzLib *l = rz_lib_new(NULL, NULL);
 		rz_lib_add_handler(l, RZ_LIB_TYPE_DEMANGLER, "demangler plugins",
@@ -796,10 +778,6 @@ RZ_API int rz_main_rz_bin(int argc, const char **argv) {
 		rz_config_set(core.config, "bin.str.purge", tmp);
 		free(tmp);
 	}
-	if ((tmp = rz_sys_getenv("RZ_BIN_DEBASE64"))) {
-		rz_config_set(core.config, "bin.debase64", tmp);
-		free(tmp);
-	}
 	if ((tmp = rz_sys_getenv("RZ_BIN_PDBSERVER"))) {
 		rz_config_set(core.config, "pdb.server", tmp);
 		free(tmp);
@@ -813,7 +791,7 @@ RZ_API int rz_main_rz_bin(int argc, const char **argv) {
 	}
 #define unset_action(x) action &= ~x
 	RzGetopt opt;
-	rz_getopt_init(&opt, argc, argv, "DjgAf:F:a:B:G:b:cC:k:K:dD:Mm:n:N:@:isSVIHeEUlRwO:o:pPqQrTvLhuxYXzZ");
+	rz_getopt_init(&opt, argc, argv, "DjgAf:F:a:B:G:b:cC:k:K:dD:Mm:n:N:@:isSVIHeEUlRwO:o:pPqQrTvLhuxYzZ");
 	while ((c = rz_getopt_next(&opt)) != -1) {
 		switch (c) {
 		case 'g':
@@ -859,7 +837,7 @@ RZ_API int rz_main_rz_bin(int argc, const char **argv) {
 				set_action(RZ_BIN_REQ_CLASSES);
 			}
 			break;
-		case 'f': arch_name = rz_str_dup(opt.arg); break;
+		case 'f': machine = rz_str_dup(opt.arg); break;
 		case 'F': forcebin = opt.arg; break;
 		case 'b': bits = rz_num_math(NULL, opt.arg); break;
 		case 'm':
@@ -960,10 +938,11 @@ RZ_API int rz_main_rz_bin(int argc, const char **argv) {
 			break;
 		case 'o': output = opt.arg; break;
 		case 'p': core.io->va = false; break;
-		case 'r': out_mode = RZ_MODE_RIZINCMD; break;
-		case 'v':
+		case 'v': {
+			size_t print_val = rz_main_version_print(core.sys_path, "rz-bin");
 			rz_core_fini(&core);
-			return rz_main_version_print("rz-bin");
+			return print_val;
+		}
 		case 'L':
 			set_action(RZ_BIN_REQ_LISTPLUGINS);
 			break;
@@ -1002,6 +981,10 @@ RZ_API int rz_main_rz_bin(int argc, const char **argv) {
 			action |= RZ_BIN_REQ_HELP;
 			break;
 		}
+	}
+	if (machine && !(arch && bits)) {
+		RZ_LOG_ERROR("Selecting a machine requires [arch] and [bits].")
+		RZ_FREE(machine);
 	}
 
 	if (is_active(RZ_BIN_REQ_LISTPLUGINS)) {
@@ -1253,7 +1236,7 @@ RZ_API int rz_main_rz_bin(int argc, const char **argv) {
 	}
 	if (query) {
 		if (out_mode) {
-			rz_core_bin_export_info(&core, RZ_MODE_RIZINCMD);
+			rz_core_bin_export_info(&core, RZ_MODE_PRINT);
 			rz_cons_flush();
 		} else {
 			if (!strcmp(query, "-")) {
@@ -1268,7 +1251,7 @@ RZ_API int rz_main_rz_bin(int argc, const char **argv) {
 #define ismodejson (out_mode == RZ_MODE_JSON && actions > 0)
 #define run_action(n, x, y) \
 	if (action & (x)) { \
-		RzCmdStateOutput *st = add_header(&state, mode, n); \
+		RzCmdStateOutput *st = add_header(&state, mode, n, &core); \
 		y(&core, st); \
 		add_footer(&state, st); \
 	}
@@ -1289,19 +1272,19 @@ RZ_API int rz_main_rz_bin(int argc, const char **argv) {
 
 	RzCmdStateOutput state;
 	RzOutputMode mode = rad2outputmode(out_mode);
-	if (!rz_cmd_state_output_init(&state, mode)) {
+	if (!rz_cmd_state_output_init(&state, mode, &core)) {
 		result = 1;
 		goto chksum_err;
 	}
 	start_state(&state);
 
 	// List fatmach0 sub-binaries, etc
-	if (action & RZ_BIN_REQ_LISTARCHS || ((arch || bits || arch_name) && !rz_bin_select(bin, arch, bits, arch_name))) {
-		RzCmdStateOutput *st = add_header(&state, mode == RZ_OUTPUT_MODE_STANDARD ? RZ_OUTPUT_MODE_TABLE : mode, "archs");
+	if (action & RZ_BIN_REQ_LISTARCHS || (arch && bits && !rz_bin_select(bin, arch, bits, machine, NULL))) {
+		RzCmdStateOutput *st = add_header(&state, mode == RZ_OUTPUT_MODE_STANDARD ? RZ_OUTPUT_MODE_TABLE : mode, "archs", &core);
 		rz_core_bin_archs_print(bin, st);
 		add_footer(&state, st);
-		free(arch_name);
 	}
+	free(machine);
 	if (action & RZ_BIN_REQ_PDB_DWNLD) {
 		SPDBOptions pdbopts;
 		pdbopts.symbol_server = (char *)rz_config_get(core.config, "pdb.server");
@@ -1338,7 +1321,7 @@ RZ_API int rz_main_rz_bin(int argc, const char **argv) {
 	}
 	if (action & RZ_BIN_REQ_EXTRACT) {
 		if (bf->xtr_data) {
-			rzbin_extract(bin, (!arch && !arch_name && !bits));
+			rzbin_extract(bin, (!arch && !machine && !bits));
 		} else {
 			eprintf(
 				"Cannot extract bins from '%s'. No supported "

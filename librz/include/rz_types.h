@@ -26,19 +26,15 @@ extern "C" {
 #undef __WINDOWS__
 
 // TODO: these modes should be dropped when oldshell is removed in favour of RzOutputMode.
-#define RZ_MODE_PRINT     0x000
-#define RZ_MODE_RIZINCMD  0x001
-#define RZ_MODE_SET       0x002
-#define RZ_MODE_SIMPLE    0x004
-#define RZ_MODE_JSON      0x008
-#define RZ_MODE_ARRAY     0x010
-#define RZ_MODE_SIMPLEST  0x020
-#define RZ_MODE_CLASSDUMP 0x040
-#define RZ_MODE_EQUAL     0x080
+#define RZ_MODE_PRINT    0x000
+#define RZ_MODE_SET      0x002
+#define RZ_MODE_SIMPLE   0x004
+#define RZ_MODE_JSON     0x008
+#define RZ_MODE_SIMPLEST 0x020
 
 #define RZ_IN    /* do not use, implicit */
 #define RZ_OUT   /* parameter is written, not read */
-#define RZ_INOUT /* parameter is read and written */
+#define RZ_INOUT /* parameter is read and written / return value is copy of RZ_INOUT parameter */
 
 #ifdef RZ_BINDINGS
 #define RZ_OWN    __attribute__((annotate("RZ_OWN")))
@@ -187,6 +183,151 @@ extern "C" {
 #undef _GNU_SOURCE
 #define _GNU_SOURCE
 
+// clang-format off
+#if __APPLE__
+	#if __i386__
+		#define RZ_SYS_BASE ((ut64)0x1000)
+	#elif __x86_64__
+		#define RZ_SYS_BASE ((ut64)0x100000000)
+	#else
+		#define RZ_SYS_BASE ((ut64)0x1000)
+	#endif
+#elif __WINDOWS__
+	#define RZ_SYS_BASE ((ut64)0x01001000)
+#else // linux, bsd, ...
+	#if __arm__ || __arm64__
+		#define RZ_SYS_BASE ((ut64)0x4000)
+	#else
+		#define RZ_SYS_BASE ((ut64)0x8048000)
+	#endif
+#endif
+
+static const ut32 rz_endianness_one = 1;
+
+#define RZ_SYS_ENDIAN_NONE   0
+#define RZ_SYS_ENDIAN_LITTLE 1
+#define RZ_SYS_ENDIAN_BIG    2
+#define RZ_SYS_ENDIAN_BI     3
+
+/* arch */
+#if __i386__
+	#define RZ_SYS_ARCH   "x86"
+	#define RZ_SYS_BITS   RZ_SYS_BITS_32
+	#define RZ_SYS_ENDIAN RZ_SYS_ENDIAN_LITTLE
+#elif __EMSCRIPTEN__
+	#define RZ_SYS_ARCH   "wasm"
+	#define RZ_SYS_BITS   (RZ_SYS_BITS_32 | RZ_SYS_BITS_64)
+	#define RZ_SYS_ENDIAN RZ_SYS_ENDIAN_LITTLE
+#elif __x86_64__
+	#define RZ_SYS_ARCH   "x86"
+	#define RZ_SYS_BITS   (RZ_SYS_BITS_32 | RZ_SYS_BITS_64)
+	#define RZ_SYS_ENDIAN RZ_SYS_ENDIAN_LITTLE
+#elif __POWERPC__
+	#define RZ_SYS_ARCH "ppc"
+	#ifdef __powerpc64__
+		#define RZ_SYS_BITS (RZ_SYS_BITS_32 | RZ_SYS_BITS_64)
+	#else
+		#define RZ_SYS_BITS RZ_SYS_BITS_32
+	#endif
+
+	#if defined(__BYTE_ORDER__)
+		#if __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+			#define RZ_SYS_ENDIAN RZ_SYS_ENDIAN_LITTLE
+		#elif __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+			#define RZ_SYS_ENDIAN RZ_SYS_ENDIAN_BIG
+		#else
+			#error "Unsupported endianness"
+		#endif
+	#else
+		#define RZ_SYS_ENDIAN ((*((char *)&(rz_endianness_one)) == 1) ? RZ_SYS_ENDIAN_LITTLE : RZ_SYS_ENDIAN_BIG)
+	#endif
+#elif __arm__
+	#define RZ_SYS_ARCH   "arm"
+	#define RZ_SYS_BITS   RZ_SYS_BITS_32
+	#define RZ_SYS_ENDIAN RZ_SYS_ENDIAN_LITTLE
+#elif __arm64__ || __aarch64__
+	#define RZ_SYS_ARCH   "arm"
+	#define RZ_SYS_BITS   (RZ_SYS_BITS_32 | RZ_SYS_BITS_64)
+	#define RZ_SYS_ENDIAN RZ_SYS_ENDIAN_LITTLE
+#elif __arc__
+	#define RZ_SYS_ARCH   "arc"
+	#define RZ_SYS_BITS   RZ_SYS_BITS_32
+	#define RZ_SYS_ENDIAN RZ_SYS_ENDIAN_LITTLE
+#elif __s390x__
+	#define RZ_SYS_ARCH   "sysz"
+	#define RZ_SYS_BITS   RZ_SYS_BITS_64
+	#define RZ_SYS_ENDIAN RZ_SYS_ENDIAN_BIG
+#elif __sparc__
+	#define RZ_SYS_ARCH   "sparc"
+	#define RZ_SYS_BITS   RZ_SYS_BITS_32
+	#if defined(__BYTE_ORDER__)
+		#if __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+			#define RZ_SYS_ENDIAN RZ_SYS_ENDIAN_LITTLE
+		#elif __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+			#define RZ_SYS_ENDIAN RZ_SYS_ENDIAN_BIG
+		#else
+			#error "Unsupported endianness"
+		#endif
+	#else
+		#define RZ_SYS_ENDIAN ((*((char *)&(rz_endianness_one)) == 1) ? RZ_SYS_ENDIAN_LITTLE : RZ_SYS_ENDIAN_BIG)
+	#endif
+#elif __mips__
+	#define RZ_SYS_ARCH   "mips"
+	#define RZ_SYS_BITS   RZ_SYS_BITS_32
+	#define RZ_SYS_ENDIAN RZ_SYS_ENDIAN_BIG
+#elif __EMSCRIPTEN__
+	/* we should default to wasm when ready */
+	#define RZ_SYS_ARCH "x86"
+	#define RZ_SYS_BITS RZ_SYS_BITS_32
+#elif __riscv__ || __riscv
+	#define RZ_SYS_ARCH   "riscv"
+	#define RZ_SYS_ENDIAN RZ_SYS_ENDIAN_LITTLE
+	#if __riscv_xlen == 32
+		#define RZ_SYS_BITS RZ_SYS_BITS_32
+	#else
+		#define RZ_SYS_BITS (RZ_SYS_BITS_32 | RZ_SYS_BITS_64)
+	#endif
+#else
+	#ifdef _MSC_VER
+		#if defined(_M_X64) || defined(_M_AMD64)
+			#define RZ_SYS_ARCH   "x86"
+			#define RZ_SYS_BITS   (RZ_SYS_BITS_32 | RZ_SYS_BITS_64)
+			#define RZ_SYS_ENDIAN RZ_SYS_ENDIAN_LITTLE
+			#define __x86_64__    1
+		#elif defined(_M_IX86)
+			#define RZ_SYS_ARCH   "x86"
+			#define RZ_SYS_BITS   (RZ_SYS_BITS_32)
+			#define RZ_SYS_ENDIAN RZ_SYS_ENDIAN_LITTLE
+			#define __i386__      1
+		#elif defined(_M_ARM64)
+			#define RZ_SYS_ARCH   "arm"
+			#define RZ_SYS_BITS   (RZ_SYS_BITS_32 | RZ_SYS_BITS_64)
+			#define RZ_SYS_ENDIAN RZ_SYS_ENDIAN_LITTLE
+			#define __arm64__     1
+		#elif defined(_M_ARM)
+			#define RZ_SYS_ARCH   "arm"
+			#define RZ_SYS_BITS   RZ_SYS_BITS_32
+			#define RZ_SYS_ENDIAN RZ_SYS_ENDIAN_LITTLE
+			#define __arm__       1
+		#else
+			#error "Unhandled Windows architecture."
+		#endif
+	#else
+		#error "Unhandled bits and edianness definitions for this architecture."
+	#endif
+#endif
+
+#ifndef RZ_SYS_ENDIAN
+	#error "Endianness for this architecture is not defined. This is no longer valid."
+#elif (RZ_SYS_ENDIAN == RZ_SYS_ENDIAN_BI || RZ_SYS_ENDIAN == RZ_SYS_ENDIAN_NONE)
+	#error "RZ_SYS_ENDIAN_BI or RZ_SYS_ENDIAN_NONE are invalid values for the architecture endianness."
+#endif
+
+// clang-format on
+
+#define RZ_HOST_IS_LITTLE_ENDIAN (RZ_SYS_ENDIAN == RZ_SYS_ENDIAN_LITTLE)
+#define RZ_HOST_IS_BIG_ENDIAN    (RZ_SYS_ENDIAN == RZ_SYS_ENDIAN_BIG)
+
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -222,7 +363,7 @@ extern "C" {
 typedef int (*PrintfCallback)(const char *str, ...) RZ_PRINTF_CHECK(1, 2);
 
 /* compile-time introspection helpers */
-#define CTO(y, z)    ((size_t) & ((y *)0)->z)
+#define CTO(y, z)    ((size_t)&((y *)0)->z)
 #define CTA(x, y, z) (x + CTO(y, z))
 #define CTI(x, y, z) (*((size_t *)(CTA(x, y, z))))
 #define CTS(x, y, z, t, v) \
@@ -403,120 +544,6 @@ static inline void *rz_new_copy(int size, const void *data) {
 #define O_BINARY 0
 #endif
 
-#if __APPLE__
-#if __i386__
-#define RZ_SYS_BASE ((ut64)0x1000)
-#elif __x86_64__
-#define RZ_SYS_BASE ((ut64)0x100000000)
-#else
-#define RZ_SYS_BASE ((ut64)0x1000)
-#endif
-#elif __WINDOWS__
-#define RZ_SYS_BASE ((ut64)0x01001000)
-#else // linux, bsd, ...
-#if __arm__ || __arm64__
-#define RZ_SYS_BASE ((ut64)0x4000)
-#else
-#define RZ_SYS_BASE ((ut64)0x8048000)
-#endif
-#endif
-
-/* arch */
-#if __i386__
-#define RZ_SYS_ARCH   "x86"
-#define RZ_SYS_BITS   RZ_SYS_BITS_32
-#define RZ_SYS_ENDIAN 0
-#elif __EMSCRIPTEN__
-#define RZ_SYS_ARCH   "wasm"
-#define RZ_SYS_BITS   (RZ_SYS_BITS_32 | RZ_SYS_BITS_64)
-#define RZ_SYS_ENDIAN 0
-#elif __x86_64__
-#define RZ_SYS_ARCH   "x86"
-#define RZ_SYS_BITS   (RZ_SYS_BITS_32 | RZ_SYS_BITS_64)
-#define RZ_SYS_ENDIAN 0
-#elif __POWERPC__
-#define RZ_SYS_ARCH "ppc"
-#ifdef __powerpc64__
-#define RZ_SYS_BITS (RZ_SYS_BITS_32 | RZ_SYS_BITS_64)
-#else
-#define RZ_SYS_BITS RZ_SYS_BITS_32
-#endif
-#if __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
-#define RZ_SYS_ENDIAN 0
-#else
-#define RZ_SYS_ENDIAN 1
-#endif
-#elif __arm__
-#define RZ_SYS_ARCH   "arm"
-#define RZ_SYS_BITS   RZ_SYS_BITS_32
-#define RZ_SYS_ENDIAN 0
-#elif __arm64__ || __aarch64__
-#define RZ_SYS_ARCH   "arm"
-#define RZ_SYS_BITS   (RZ_SYS_BITS_32 | RZ_SYS_BITS_64)
-#define RZ_SYS_ENDIAN 0
-#elif __arc__
-#define RZ_SYS_ARCH   "arc"
-#define RZ_SYS_BITS   RZ_SYS_BITS_32
-#define RZ_SYS_ENDIAN 0
-#elif __s390x__
-#define RZ_SYS_ARCH   "sysz"
-#define RZ_SYS_BITS   RZ_SYS_BITS_64
-#define RZ_SYS_ENDIAN 1
-#elif __sparc__
-#define RZ_SYS_ARCH   "sparc"
-#define RZ_SYS_BITS   RZ_SYS_BITS_32
-#define RZ_SYS_ENDIAN 1
-#elif __mips__
-#define RZ_SYS_ARCH   "mips"
-#define RZ_SYS_BITS   RZ_SYS_BITS_32
-#define RZ_SYS_ENDIAN 1
-#elif __EMSCRIPTEN__
-/* we should default to wasm when ready */
-#define RZ_SYS_ARCH "x86"
-#define RZ_SYS_BITS RZ_SYS_BITS_32
-#elif __riscv__ || __riscv
-#define RZ_SYS_ARCH   "riscv"
-#define RZ_SYS_ENDIAN 0
-#if __riscv_xlen == 32
-#define RZ_SYS_BITS RZ_SYS_BITS_32
-#else
-#define RZ_SYS_BITS (RZ_SYS_BITS_32 | RZ_SYS_BITS_64)
-#endif
-#else
-#ifdef _MSC_VER
-#if defined(_M_X64) || defined(_M_AMD64)
-#define RZ_SYS_ARCH   "x86"
-#define RZ_SYS_BITS   (RZ_SYS_BITS_32 | RZ_SYS_BITS_64)
-#define RZ_SYS_ENDIAN 0
-#define __x86_64__    1
-#elif defined(_M_IX86)
-#define RZ_SYS_ARCH   "x86"
-#define RZ_SYS_BITS   (RZ_SYS_BITS_32)
-#define RZ_SYS_ENDIAN 0
-#define __i386__      1
-#elif defined(_M_ARM64)
-#define RZ_SYS_ARCH   "arm"
-#define RZ_SYS_BITS   (RZ_SYS_BITS_32 | RZ_SYS_BITS_64)
-#define RZ_SYS_ENDIAN 0
-#define __arm64__     1
-#elif defined(_M_ARM)
-#define RZ_SYS_ARCH   "arm"
-#define RZ_SYS_BITS   RZ_SYS_BITS_32
-#define RZ_SYS_ENDIAN 0
-#define __arm__       1
-#endif
-#else
-#define RZ_SYS_ARCH   "unknown"
-#define RZ_SYS_BITS   RZ_SYS_BITS_32
-#define RZ_SYS_ENDIAN 0
-#endif
-#endif
-
-#define RZ_SYS_ENDIAN_NONE   0
-#define RZ_SYS_ENDIAN_LITTLE 1
-#define RZ_SYS_ENDIAN_BIG    2
-#define RZ_SYS_ENDIAN_BI     3
-
 typedef enum {
 	RZ_SYS_ARCH_NONE = 0,
 	RZ_SYS_ARCH_X86,
@@ -636,7 +663,7 @@ static inline void rz_run_call10(void *fcn, void *arg1, void *arg2, void *arg3, 
 
 #ifndef container_of
 #ifdef _MSC_VER
-#define container_of(ptr, type, member) ((type *)((char *)(ptr)-offsetof(type, member)))
+#define container_of(ptr, type, member) ((type *)((char *)(ptr) - offsetof(type, member)))
 #else
 #define container_of(ptr, type, member) ((type *)((char *)(__typeof__(((type *)0)->member) *){ ptr } - offsetof(type, member)))
 #endif

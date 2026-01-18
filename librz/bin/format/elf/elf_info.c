@@ -5,6 +5,7 @@
 // SPDX-License-Identifier: LGPL-3.0-only
 
 #include "elf.h"
+#include "elf/glibc_elf.h"
 
 #define VERSYM_VERSION 0x7fff
 
@@ -305,6 +306,10 @@ static const struct arch_translation arch_translation_table[] = {
 	{ EM_ARC_A5, "arc" },
 	{ EM_ARC_COMPACT3_64, "arc" },
 	{ EM_ARC_COMPACT3, "arc" },
+	{ EM_H8_300, "h8300" },
+	{ EM_H8_300H, "h8300h" },
+	{ EM_H8S, "h8s" },
+	{ EM_H8_500, "h8500" },
 	{ EM_AVR, "avr" },
 	{ EM_BA2_NON_STANDARD, "ba2" },
 	{ EM_BA2, "ba2" },
@@ -364,6 +369,7 @@ static const struct arch_translation arch_translation_table[] = {
 	{ EM_U16_U8CORE, "u16_u8core" },
 	{ EM_TACHYUM, "tachyum" },
 	{ EM_56800EF, "56800ef" },
+	{ EM_XCORE, "xcore" },
 };
 
 static const struct ver_flags_translation ver_flags_translation_table[] = {
@@ -463,7 +469,7 @@ static ut64 get_main_offset_x86_pie(ELFOBJ *bin, ut64 entry, ut8 *buf) {
 			maddr = (ut64)rz_read_le32(&n32s[0]);
 			baddr = (bin->ehdr.e_entry >> 16) << 16;
 			if (Elf_(rz_bin_elf_has_segments)(bin)) {
-				baddr = Elf_(rz_bin_elf_get_baddr)(bin);
+				baddr = Elf_(rz_bin_elf_get_baddr)(bin, NULL);
 			}
 			maddr += baddr;
 			return maddr;
@@ -734,6 +740,12 @@ static bool arch_is_mips(ELFOBJ *bin) {
 		bin->ehdr.e_machine == EM_MIPS_RS3_LE ||
 		bin->ehdr.e_machine == EM_MIPS_X ||
 		arch_is_nanomips(bin);
+}
+
+static bool arch_is_sparc(ELFOBJ *bin) {
+	return bin->ehdr.e_machine == EM_SPARC ||
+		bin->ehdr.e_machine == EM_SPARC32PLUS ||
+		bin->ehdr.e_machine == EM_SPARCV9;
 }
 
 static bool arch_is_arcompact(ELFOBJ *bin) {
@@ -1245,6 +1257,9 @@ static bool get_versym_entry_sdb_from_verdef(ELFOBJ *bin, Sdb *sdb, const char *
 		}
 
 		if (!verdef_entry.vd_cnt || verdef_entry.vd_ndx != (versym & VERSYM_VERSION)) {
+			if (!verdef_entry.vd_next) {
+				break;
+			}
 			verdef_entry_offset += verdef_entry.vd_next;
 			continue;
 		}
@@ -1628,6 +1643,10 @@ RZ_OWN char *Elf_(rz_bin_elf_get_cpu)(RZ_NONNULL ELFOBJ *bin) {
 	} else if (arch_is_mips(bin)) {
 		// check which is the correct known mips cpus.
 		return get_cpu_mips(bin);
+	} else if (arch_is_sparc(bin)) {
+		// Capstone has only v8 and v9 for now.
+		// So no finer distinction necessary.
+		return bin->ehdr.e_machine == EM_SPARC ? strdup("v8") : strdup("v9");
 	}
 
 	return NULL;
@@ -1981,11 +2000,14 @@ bool Elf_(rz_bin_elf_is_big_endian)(RZ_NONNULL ELFOBJ *bin) {
  * address associated with the lowest p_vaddr value for a
  * PT_LOAD segment.
  */
-ut64 Elf_(rz_bin_elf_get_baddr)(RZ_NONNULL ELFOBJ *bin) {
+ut64 Elf_(rz_bin_elf_get_baddr)(RZ_NONNULL ELFOBJ *bin, RZ_NULLABLE RzBinObjectLoadOptions *opts) {
 	rz_return_val_if_fail(bin, 0);
+	if (opts && opts->force_elf_to_use_baddr) {
+		return opts->baseaddr;
+	}
 
 	if (Elf_(rz_bin_elf_is_relocatable)(bin)) {
-		return 0x08000000;
+		return RZ_BIN_ELF_DEFAULT_BADDR_RELOC;
 	}
 
 	if (Elf_(rz_bin_elf_has_segments)(bin)) {

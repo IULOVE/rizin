@@ -18,7 +18,7 @@
 #define METHOD_LIST_FLAG_IS_PREOPT    0x3
 #define METHOD_LIST_ENTSIZE_FLAG_MASK 0xffff0003
 
-#define RO_DATA_PTR(x) ((x)&FAST_DATA_MASK)
+#define RO_DATA_PTR(x) ((x) & FAST_DATA_MASK)
 
 #if RZ_BIN_MACH064
 #define rz_buf_read_mach0_ut_offset rz_buf_read_ble64_offset
@@ -471,7 +471,7 @@ static void get_objc_property_list(mach0_ut p, RzBinFile *bf, RzBuffer *buf, RzB
 	}
 	return;
 error:
-	RZ_FREE(property);
+	rz_bin_class_field_free(property);
 	RZ_FREE(name);
 	return;
 }

@@ -330,12 +330,11 @@ static RzBinInfo *info(RzBinFile *bf) {
 	return ret;
 }
 
-#if !RZ_BIN_NRO
-
 RzBinPlugin rz_bin_plugin_nro = {
 	.name = "nro",
-	.desc = "Nintendo Switch NRO0 binaries",
+	.desc = "Nintendo Switch NRO",
 	.license = "MIT",
+	.author = "pancake",
 	.load_buffer = &load_buffer,
 	.check_buffer = &check_buffer,
 	.baddr = &baddr,
@@ -356,5 +355,4 @@ RZ_API RzLibStruct rizin_plugin = {
 	.data = &rz_bin_plugin_nro,
 	.version = RZ_VERSION
 };
-#endif
 #endif

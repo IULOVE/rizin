@@ -382,6 +382,7 @@ RZ_API RzAsmTestOutput *rz_test_run_asm_test(RzTestRunConfig *config, RzAsmTest 
 		}
 		char *disasm = (char *)crlf2lf(rz_subprocess_out(proc, NULL));
 		rz_str_trim(disasm);
+		rz_str_replace_char(disasm, '\n', ';');
 		out->disasm = disasm;
 	ship:
 		free(hex);
@@ -403,6 +404,7 @@ RZ_API RzAsmTestOutput *rz_test_run_asm_test(RzTestRunConfig *config, RzAsmTest 
 		} else {
 			char *il = (char *)crlf2lf(rz_subprocess_out(proc, NULL));
 			rz_str_trim(il);
+			rz_str_replace_char(il, '\n', ';');
 			char *il_err = (char *)crlf2lf(rz_subprocess_err(proc, NULL));
 			rz_str_trim(il_err);
 			out->il = il;
@@ -468,7 +470,7 @@ RZ_API void rz_test_asm_test_output_free(RzAsmTestOutput *out) {
 }
 
 RZ_API RzSubprocessOutput *rz_test_run_fuzz_test(RzTestRunConfig *config, RzFuzzTest *test, RzTestCmdRunner runner, void *user) {
-	const char *cmd = "aaa";
+	const char *cmd = "e analysis.nopskip=0; aaa";
 	RzList *files = rz_list_new();
 	rz_list_push(files, test->file);
 #if ASAN
